@@ -142,7 +142,9 @@ class SetupTests:
 
     def test_preconfigured_secrets_still_replace_the_shipped_template_key(self):
         template = (ROOT / "results_public.pem").read_bytes().replace(b"\r", b"")
-        if hashlib.sha256(template).hexdigest() != "3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551":
+        # Use the workflow's rejected key as the reference for both setup scripts.
+        workflow = (ROOT / ".github/workflows/agent-testers.yml").read_text(encoding="utf-8")
+        if hashlib.sha256(template).hexdigest() not in workflow:
             self.skipTest("This fork has already replaced the template key")
         proc, _ = self.run_setup("", existing="ARTIFACT_PASSPHRASE\nOPENAI_API_KEY",
                                  public_key=template.replace(b"\n", b"\r\n"))
