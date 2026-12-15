@@ -4,8 +4,10 @@ English · [简体中文](../i18n/zh-CN/docs/configuration.md) · [日本語](..
 
 ## Codex in GitHub Actions
 
-You can configure credentials now. The current workflow cannot run Codex
-missions yet.
+The workflow checks the whole selection before either build starts. Until
+[hosted Codex execution](https://github.com/soracel/mobile-agent-testers/issues/9)
+is available, a valid Codex mission stops in `plan` with “Codex missions are
+not available yet.” The workflow never sends a Codex request to Claude Code.
 
 **New repository.** In your testers checkout, sign in with `gh auth login`.
 Run `./setup.sh` in Bash or `.\setup.ps1` in PowerShell. Check the repository
@@ -22,17 +24,34 @@ your testers fork. Paste the API key only when GitHub CLI prompts you.
 gh secret set OPENAI_API_KEY -R OWNER/REPO
 ```
 
-**Model selection.** On a workflow with Codex support, replace `<model-id>`
-with an explicit image-capable OpenAI model ID available to your API project.
+**Model selection.** Use `codex:<model-id>` in the Actions **model** field
+or with `gh`. Replace `<model-id>` with an image-capable model ID available to
+your API project. Planning removes only the first `codex:` and preserves the
+rest of the ID exactly, including case.
 
 ```bash
 gh workflow run agent-testers.yml -R OWNER/REPO -f 'model=codex:<model-id>'
 ```
 
-Use the same `codex:<model-id>` value in the Actions **model** field. Bare
-`codex` is incomplete. Leave `llm_base_url` empty and choose Android or iOS
-personas for exploration, improvement, reproduction or a compatible custom
-brief. Web personas, assisted mapping and replay repair do not support Codex.
+The plan accepts Android and iOS personas together or separately for
+exploration, improvement, bug reproduction and custom briefs that use the
+standard report format. If a selection conflicts with Codex, the error
+identifies the setting to change.
+
+| Selection | Correction in the planning error |
+|---|---|
+| Bare `codex`, `codex:` or a whitespace-only ID | Set `model` to `codex:<model-id>` with a nonblank model ID. |
+| Anthropic-compatible endpoint | Clear `llm_base_url`. To keep the endpoint, use its unprefixed model name with Claude Code. |
+| Any web persona, even alongside mobile personas | Set `web_personas` to `none`. |
+| `map=robot+agent` or `map=robot+haiku` | Set `map` to `none`, `robot` or `changes`. |
+| `briefs/map.md` or `briefs/repair.md` | Change `brief` to `AGENT_BRIEF.md`. |
+| `replay_traces` with model-assisted repair, including `repair=3, public` | Clear `repair` to replay without a model. |
+
+**Android without a model.** Use `map=robot`, `map=changes` or
+`replay_traces` with repair disabled. Android skips agent installation and
+model credentials. Set `ios_personas=none` and `web_personas=none` for a
+fully model-free run. Selected iOS and web personas still need an agent.
+`replay_path` replays a new trace after an agent runs.
 
 Your OpenAI API account pays for usage separately from ChatGPT. Keep personal
 ChatGPT login files off GitHub. The selected model receives screenshots,
@@ -42,7 +61,8 @@ Use test data and review [privacy and result storage](../PRIVACY.md).
 ## Workflow inputs
 
 Omitting `model` selects Claude Code with `sonnet`, even when an OpenAI key
-is configured. This example uses the Claude default.
+is configured. Unprefixed models also use Claude Code. This example uses
+the Claude default.
 
 ```bash
 gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \

@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name"
+        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile (planning only)"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -101,6 +101,10 @@ jobs:
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
+      agent: ${{ steps.selection.outputs.agent }}
+      android_agent: ${{ steps.selection.outputs.android_agent }}
+      repair: ${{ steps.selection.outputs.repair }}
+      model_json: ${{ steps.selection.outputs.model_json }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -118,12 +122,27 @@ jobs:
           A: ${{ inputs.android_personas }}
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
-          U: ${{ inputs.web_url }}
         run: |
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
-          case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
+      - id: selection
+        env:
+          MODEL: ${{ inputs.model }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          HAS_WEB: ${{ steps.m.outputs.web != '[]' }}
+          WEB_URL: ${{ inputs.web_url }}
+          BRIEF: ${{ inputs.brief }}
+          MAP: ${{ inputs.map }}
+          REPLAY_TRACES: ${{ inputs.replay_traces }}
+          REPAIR: ${{ inputs.repair }}
+        run: python3 scripts/plan_agent.py >> "$GITHUB_OUTPUT"
+      # Remove this guard when the restricted mobile runner is connected (#9).
+      - name: Check Codex runner availability
+        if: steps.selection.outputs.agent == 'codex' && (steps.m.outputs.ios != '[]' || steps.selection.outputs.android_agent != 'none')
+        run: |
+          echo "::error::Codex missions are not available yet. Choose an unprefixed model for Claude Code or run Android without a model."
+          exit 1
 
   build-android:
     needs: plan
@@ -245,6 +264,7 @@ jobs:
 
   android:
     needs: [plan, build-android]
+    if: needs.plan.outputs.android_agent == 'claude' || needs.plan.outputs.android_agent == 'none'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
@@ -260,7 +280,10 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - run: pip install -q pillow
+      - name: Install Claude Code
+        if: needs.plan.outputs.android_agent == 'claude'
+        run: npm install -g --silent @anthropic-ai/claude-code
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -325,8 +348,8 @@ jobs:
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -338,16 +361,16 @@ jobs:
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          MODEL: ${{ needs.plan.outputs.android_agent == 'claude' && fromJSON(needs.plan.outputs.model_json) || '' }}
+          LLM_BASE_URL: ${{ needs.plan.outputs.android_agent == 'claude' && inputs.llm_base_url || '' }}
+          LLM_API_KEY: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
           MAP: ${{ inputs.map }}
           REPLAY_TRACES: ${{ inputs.replay_traces }}
           REPLAY_TIMES: ${{ inputs.replay_times }}
-          REPAIR: ${{ inputs.repair }}
+          REPAIR: ${{ needs.plan.outputs.repair }}
           REPLAY_CLOSED_GROUP: ${{ inputs.replay_traces != '' && 'noinet' || '' }}
           REPLAY_PARAMS: ${{ inputs.replay_traces != '' && secrets.REPLAY_PARAMS || '' }}
           APP_SOURCE: ${{ inputs.source_repo || github.repository }}
@@ -382,6 +405,7 @@ jobs:
 
   ios:
     needs: [plan, build-ios]
+    if: needs.plan.outputs.agent == 'claude'
     runs-on: macos-15
     timeout-minutes: 120
     strategy:
@@ -466,7 +490,7 @@ jobs:
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ inputs.model }}
+          MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
@@ -487,7 +511,7 @@ jobs:
 
   web:
     needs: plan
-    if: needs.plan.outputs.web != '[]'
+    if: needs.plan.outputs.agent == 'claude' && needs.plan.outputs.web != '[]'
     # Playwright 1.58.0 has no dependency list yet for Ubuntu 26.04, which
     # ubuntu-latest now resolves to, so `playwright install --with-deps` fails
     # before the browser even starts (#46). Pin to 24.04 until Playwright adds support.
@@ -541,7 +565,7 @@ jobs:
           GEO: ${{ matrix.geo }}
           WEB_URL: ${{ inputs.web_url }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ inputs.model }}
+          MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
