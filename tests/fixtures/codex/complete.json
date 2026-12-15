@@ -1,0 +1,15 @@
+{
+  "cli": "codex-cli 0.177.1",
+  "model": "gpt-6.2-sol",
+  "exit_status": 0,
+  "events": [
+    {"type":"thread.started","thread_id":"fixture"},
+    {"type":"turn.started"},
+    {"type":"item.started","item":{"type":"mcp_tool_call","server":"device","tool":"screen","arguments":{},"status":"in_progress"}},
+    {"type":"item.completed","item":{"type":"mcp_tool_call","server":"device","tool":"screen","arguments":{},"status":"completed"}},
+    {"type":"item.started","item":{"type":"mcp_tool_call","server":"device","tool":"submit","arguments":{"code":"0123"},"status":"in_progress"}},
+    {"type":"item.completed","item":{"type":"mcp_tool_call","server":"device","tool":"submit","arguments":{"code":"0123"},"status":"completed"}},
+    {"type":"item.completed","item":{"type":"agent_message","text":"{\"report\":\"Alex paired the device and saw a receipt.\",\"screens\":[\"01\",\"02\"],\"receipt\":\"4567\",\"findings\":{\"score\":8,\"issues\":[]}}"}},
+    {"type":"turn.completed","usage":{"input_tokens":1785,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":235,"reasoning_output_tokens":70}}
+  ]
+}

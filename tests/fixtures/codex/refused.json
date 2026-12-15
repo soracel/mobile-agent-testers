@@ -1,0 +1,11 @@
+{
+  "cli": "codex-cli 0.177.1",
+  "model": "gpt-6.2-sol",
+  "exit_status": 1,
+  "events": [
+    {"type":"thread.started","thread_id":"fixture"},
+    {"type":"turn.started"},
+    {"type":"error","message":"Request rejected"},
+    {"type":"turn.failed","error":{"message":"Request rejected"}}
+  ]
+}
