@@ -5,11 +5,13 @@ import sys
 
 from .reports import record
 
+LABEL = "iOS"
 ENV = ("UDID", "APP_ID")
-COORDINATES = "points. Image positions and element centres are tap coordinates."
+UNIT = "points"
+COORDINATES = f"{UNIT}. Image positions and element centres are tap coordinates."
 GUIDANCE = """Use simulator points directly for both image positions and element centres.
 Tap a field before typing. If iOS asks to paste from CoreSimulatorBridge, tap Allow Paste.
-That alert comes from the tool, not the app."""
+The typing tool triggers that alert."""
 TOOLS = [
     dict(name="scroll", description="Scroll down.",
          inputSchema=record(direction={"type": "string", "enum": ["down"]})),

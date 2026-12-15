@@ -23,6 +23,9 @@ if [ "${INCREASE_CONTRAST:-false}" = true ]; then
     setup_failed
     echo "increase_contrast not supported by this Xcode: persona runs without it"
   fi
+elif [ "${AGENT:-}" = codex ]; then
+  xcrun simctl ui "$UDID" increase_contrast disabled || exit 1
+  A11Y="$A11Y, increase contrast off"
 fi
 if [ "${REDUCE_MOTION:-false}" = true ]; then
   # simctl ui has no reduce motion setting: the simulator reads this key
@@ -32,6 +35,9 @@ if [ "${REDUCE_MOTION:-false}" = true ]; then
     setup_failed
     echo "Could not set reduce motion: persona runs without it"
   fi
+elif [ "${AGENT:-}" = codex ]; then
+  xcrun simctl spawn "$UDID" defaults write com.apple.Accessibility ReduceMotionEnabled -bool false || exit 1
+  A11Y="$A11Y, reduce motion off"
 fi
 if [ -n "${COLOR_FILTER:-}" ]; then
   export COLOR_FILTER

@@ -20,7 +20,7 @@ if [ "${AGENT:-}" = codex ]; then
   # Keep all setup and device diagnostics private. Only the runner reports
   # status on the original stdout.
   mkdir -p results || exit 1
-  exec 3>&1 >results/device.log 2>&1
+  exec 3>&1 >results/device.log 2>&1 || exit 1
   trap 'echo "::error::Mobile setup failed. Check device diagnostics." >&3' EXIT
 fi
 

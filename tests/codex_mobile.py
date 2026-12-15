@@ -1,4 +1,5 @@
 """Offline persona runs through the mobile entry points with a stand-in CLI and provider."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -105,6 +106,22 @@ class open:
         return subprocess.check_output([sys.executable, "scripts/agent_status.py", "results/agent-output.json",
                                         "results/agent-errors.txt", self.persona], cwd=self.work, env={}, text=True).strip()
 
+    def requests(self):
+        return [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
+
+    def assert_captures_through_cap(self, requests, count):
+        self.assertEqual(len(requests), count + 1, self.public)
+        self.assertEqual(requests[-1]["tools"], [])
+        images = set()
+        for n, request in enumerate(requests[1:], 1):
+            elements, image = request["input"][-1]["output"]
+            self.assertIn(f"{n:02}.png", elements["text"])
+            self.assertIn(f'private Search {n}"', elements["text"])
+            images.add(image["image_url"])
+            self.assertEqual(base64.b64decode(image["image_url"].split(",")[1]),
+                             (self.folder / f"{n:02}.png").read_bytes())
+        self.assertEqual(len(images), count)
+
     def assert_incomplete(self):
         self.assertIn("::warning::", self.public)
         self.assertIn("incomplete", self.public)
@@ -114,6 +131,12 @@ class open:
         self.assertEqual(status["status"], "incomplete")
         self.assertEqual(status["agent"], "codex")
         return status
+
+    def test_unavailable_private_log_stops_setup_before_device_commands(self):
+        (self.results / "device.log").mkdir(parents=True)
+        self.explore(expected_exit=1)
+        self.assertFalse((self.work / "device.log").exists())
+        self.assertFalse((self.work / "sessions").exists())
 
     def test_invalid_report_findings_or_references_never_publish_either_file(self):
         issue = dict(title="Broken", severity="major", screen="Home", screens=["01"])

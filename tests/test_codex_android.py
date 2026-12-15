@@ -54,7 +54,7 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         self.explore()
         self.assertTrue((self.folder / "report.md").exists(), self.public)
         self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
-        first, second = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
+        first, second = self.requests()
         self.assertEqual(first["model"], "gpt-5.5")
         self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
         self.assertCountEqual([t["name"] for t in first["tools"][0]["tools"]],
@@ -86,19 +86,9 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
                                                             screen="Search", screens=["02", "03"])])
         self.explore(AGENT="codex", MODEL="gpt-5.5", CODEX_MAX_ACTIONS="4")
         self.assertTrue((self.folder / "report.md").exists(), self.public)
-        requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
-        self.assertEqual(len(requests), 6)
-        self.assertEqual(requests[-1]["tools"], [])
-        images = set()
-        for n, req in enumerate(requests[1:], 1):
-            text, image = req["input"][-1]["output"]
-            self.assertIn(f"{n:02}.png", text["text"])
-            self.assertIn(f'private Search {n}"', text["text"])
+        self.assert_captures_through_cap(self.requests(), 5)
+        for n in range(1, 6):
             self.assertIn(f'private Search {n}"', (self.folder / f"{n:02}.xml").read_text())
-            images.add(image["image_url"])
-            self.assertEqual(base64.b64decode(image["image_url"].split(",")[1]),
-                             (self.folder / f"{n:02}.png").read_bytes())
-        self.assertEqual(len(images), 5)
         commands = [line.split(" ", 1)[1] for line in self.commands
                     if " shell input " in line or " screencap " in line]
         capture = "exec-out screencap -p"

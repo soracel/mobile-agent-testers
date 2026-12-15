@@ -22,8 +22,7 @@ case "$*" in
     cp "$HOME/screen-$n.png" "$6" ;;
   "describe-ui "*)
     n=$(cat "$HOME/count")
-    echo '[{"type":"Application","frame":{"x":0,"y":0,"width":375,"height":667},"children":[
-      {"type":"Button","AXLabel":"private Search '$n'","frame":{"x":220,"y":500,"width":60,"height":40}}]}]' ;;
+    cat "$HOME/tree-$n.json" ;;
   "simctl spawn "*" launchctl list") echo "UIKitApplication:com.example.shop[123]" ;;
   "simctl pbcopy "*) cat > "$HOME/paste" ;;
 esac
@@ -45,6 +44,12 @@ class IOSExploration(codex_mobile.Exploration):
         app.mkdir(parents=True)
         (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "com.example.shop"}))
         self.screens(8, (750, 1334), (375, 667))
+        for n in range(1, 9):
+            button = dict(type="Button", AXLabel=f"private Search {n}", frame=dict(x=220, y=500, width=60, height=40))
+            self.tree(n, [dict(type="Application", frame=dict(x=0, y=0, width=375, height=667), children=[button])])
+
+    def tree(self, number, nodes):
+        (self.work / f"tree-{number}.json").write_text(json.dumps(nodes))
 
     def test_blocked_goal_on_the_selected_simulator_has_point_sized_evidence(self):
         self.explore()
@@ -54,7 +59,7 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertIn(f"xcrun simctl spawn {UDID} defaults write com.apple.Accessibility ReduceMotionEnabled -bool true",
                       self.commands)
         self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
-        first, second = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
+        first, second = self.requests()
         self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
         prompt = first["input"][0]["content"][0]["text"]
         for part in ("iOS", "sven", "Retired engineer", "every button", "com.example.shop", "iOS 18.4",
@@ -84,20 +89,10 @@ class IOSExploration(codex_mobile.Exploration):
         self.answer["findings"] = dict(score=5, issues=[dict(title="Lost text", severity="major",
                                                             screen="Search", screens=["02", "03"])])
         self.explore(AGENT="codex", MODEL="gpt-5.5", CODEX_MAX_ACTIONS="7")
-        requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
-        self.assertEqual(len(requests), 9, self.public)
+        requests = self.requests()
+        self.assert_captures_through_cap(requests, 8)
         self.assertCountEqual([tool["name"] for tool in requests[0]["tools"][0]["tools"]],
                               [name for name, args in self.calls])
-        self.assertEqual(requests[-1]["tools"], [])
-        images = set()
-        for n, request in enumerate(requests[1:], 1):
-            elements, image = request["input"][-1]["output"]
-            self.assertIn(f"{n:02}.png", elements["text"])
-            self.assertIn(f'private Search {n}"', elements["text"])
-            images.add(image["image_url"])
-            self.assertEqual(base64.b64decode(image["image_url"].split(",")[1]),
-                             (self.folder / f"{n:02}.png").read_bytes())
-        self.assertEqual(len(images), 8)
         self.assertEqual((self.work / "paste").read_text(), text)
         observed = [line.split()[1] if line.startswith("axe ") else line.split()[2] for line in self.commands
                     if line.startswith(("axe tap", "axe describe-ui", "xcrun simctl io", "xcrun simctl pbcopy"))]
@@ -116,9 +111,7 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertEqual(self.collected_status(), "sven: finished (7 actions)")
 
     def test_losing_the_accessibility_tree_after_a_tap_stops_further_actions(self):
-        executable(self.bin / "axe", DEVICE.replace('    n=$(cat "$HOME/count")', '''
-    n=$(cat "$HOME/count")
-    if [ "$n" = 2 ]; then echo '[]'; exit 0; fi'''))
+        self.tree(2, [])
         self.calls += [("tap", dict(x=250, y=520)), ("enter", {})]
         self.explore()
         self.assert_incomplete()
@@ -126,12 +119,15 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertFalse(any("axe key" in line for line in self.commands))
 
     def test_a_resampled_png_still_uses_the_full_accessibility_frame_in_points(self):
-        self.screens(2, (562, 1000), (375, 667))
-        self.calls.append(("tap", {"x": 374, "y": 666}))
+        # Both pixel dimensions are independently rounded at 1.5x.
+        self.screens(2, (590, 1278), (393, 852))
+        for n in (1, 2):
+            self.tree(n, [dict(type="Application", frame=dict(x=0, y=0, width=393, height=852))])
+        self.calls.append(("tap", {"x": 392, "y": 851}))
         self.explore()
         self.assertTrue((self.folder / "report.md").exists(), self.public)
-        self.assertIn(f"axe tap -x 374 -y 666 --udid {UDID}", self.commands)
-        self.assertEqual(struct.unpack(">II", (self.folder / "02.png").read_bytes()[16:24]), (375, 667))
+        self.assertIn(f"axe tap -x 392 -y 851 --udid {UDID}", self.commands)
+        self.assertEqual(struct.unpack(">II", (self.folder / "02.png").read_bytes()[16:24]), (393, 852))
 
     def test_an_ambiguous_simulator_selector_never_reaches_device_tools(self):
         self.explore(expected_exit=1, UDID="booted")
@@ -183,3 +179,41 @@ class IOSExploration(codex_mobile.Exploration):
         self.explore(expected_exit=1)
         self.assertFalse((self.work / "sessions").exists())
         self.assertFalse(any("simctl launch" in line for line in self.commands))
+
+    def test_a_rotated_tree_cannot_authorize_a_tap_on_a_portrait_png(self):
+        self.tree(2, [dict(type="Application", frame=dict(x=0, y=0, width=667, height=375))])
+        self.calls += [("back", {}), ("tap", dict(x=100, y=200))]
+        self.explore()
+        self.assert_incomplete()
+        self.assertFalse(any("axe tap" in line for line in self.commands))
+
+    def test_paste_alert_uses_the_last_verified_display_size(self):
+        allow = dict(type="Button", AXLabel="Allow Paste", frame=dict(x=220, y=400, width=100, height=44))
+        self.tree(3, [dict(type="Alert", frame=dict(x=50, y=240, width=275, height=230), children=[allow])])
+        self.calls += [("tap", dict(x=250, y=520)), ("type", dict(text="private")), ("tap", dict(x=270, y=422))]
+        self.explore()
+        self.assertTrue((self.folder / "report.md").exists(), self.public)
+        elements = self.requests()[3]["input"][-1]["output"][0]["text"]
+        self.assertIn("375x667 points", elements)
+        self.assertIn('Allow Paste" centre=(270,422)', elements)
+        self.assertIn(f"axe tap -x 270 -y 422 --udid {UDID}", self.commands)
+
+    def test_observations_do_not_offer_tap_centres_outside_the_image(self):
+        children = [dict(type="Button", AXLabel="Past edge", frame=dict(x=355, y=100, width=40, height=40)),
+                    dict(type="Button", frame=dict(x=100, y=647, width=40, height=40))]
+        self.tree(1, [dict(type="Application", frame=dict(x=0, y=0, width=375, height=667), children=children)])
+        self.explore()
+        last = self.requests()[-1]
+        elements = last["input"][-1]["output"][0]["text"]
+        self.assertNotIn("(375,120)", elements)
+        self.assertNotIn("(120,667)", elements)
+
+    def test_persona_can_turn_off_accessibility_settings_left_by_a_previous_run(self):
+        self.explore(INCREASE_CONTRAST="false", REDUCE_MOTION="false")
+        self.assertIn(f"xcrun simctl ui {UDID} increase_contrast disabled", self.commands)
+        self.assertIn(f"xcrun simctl spawn {UDID} defaults write com.apple.Accessibility ReduceMotionEnabled -bool false",
+                      self.commands)
+        first = self.requests()[0]
+        prompt = first["input"][0]["content"][0]["text"]
+        self.assertIn("increase contrast off", prompt)
+        self.assertIn("reduce motion off", prompt)

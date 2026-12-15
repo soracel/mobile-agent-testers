@@ -16,14 +16,14 @@ SCREEN = dict(name="screen", description="Observe the initial screen once.", inp
 
 
 def tools(platform):
-    unit = "points" if platform == "ios" else "real pixels"
+    driver = PLATFORMS[platform]
     coordinate = {"type": "integer", "minimum": 0}
     return [
         SCREEN,
-        dict(name="tap", description=f"Tap in {unit}.", inputSchema=record(x=coordinate, y=coordinate)),
+        dict(name="tap", description=f"Tap in {driver.UNIT}.", inputSchema=record(x=coordinate, y=coordinate)),
         dict(name="type", description="Replace the focused field with test text.",
              inputSchema=record(text={"type": "string", "maxLength": 1000})),
-        *PLATFORMS[platform].TOOLS,
+        *driver.TOOLS,
     ]
 
 
@@ -72,7 +72,8 @@ class Device:
             PLATFORMS[self.platform].act(name, args, self.size)
         self.count += 1
         number = f"{self.count:02}"
-        raw = subprocess.check_output([sys.executable, f"scripts/{self.platform}/screen.py", self.folder, number, "--json"])
+        script = f"scripts/{self.platform}/screen.py"
+        raw = subprocess.check_output([sys.executable, script, self.folder, number, "--json"])
         screen = json.loads(raw)
         w, h = self.size = screen["width"], screen["height"]
         text = (f"{number}.png | {self.limit - action_count(self.count)} actions left | {w}x{h} "
