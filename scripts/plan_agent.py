@@ -4,6 +4,8 @@ import os
 import re
 from pathlib import Path
 
+from codex_runner.limits import budgets
+
 model = os.environ.get("MODEL") or "sonnet"
 mapping = os.environ.get("MAP", "none")
 replay = os.environ.get("REPLAY_TRACES", "")
@@ -38,6 +40,15 @@ if has_web and not os.environ.get("WEB_URL", "").startswith(("https://", "http:/
 
 # Android replays take precedence over mapping. Other platforms always run an agent.
 model_free = not repair if replay else mapping in ("robot", "changes")
+if agent == "codex" and (not model_free or os.environ.get("HAS_IOS") == "true"):
+    if brief != Path("AGENT_BRIEF.md").resolve() or os.environ.get("HAS_BUG_REPORT") == "true":
+        raise SystemExit("::error::Codex currently supports exploration only. Set brief to AGENT_BRIEF.md and clear bug_report.")
+    errors: list[str] = []
+    actions, minutes = budgets(errors, hosted=True)
+    if errors:
+        raise SystemExit("\n".join("::error::" + message for message in errors))
+    print(f"max_actions={actions}")
+    print(f"timeout_minutes={minutes}")
 print("agent=" + agent)
 print("android_agent=" + ("none" if model_free else agent))
 print("repair=" + repair)

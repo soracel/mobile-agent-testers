@@ -16,7 +16,7 @@ TOOLS = [
     dict(name="scroll", description="Scroll down.",
          inputSchema=record(direction={"type": "string", "enum": ["down"]})),
     dict(name="back", description="Swipe from the left edge.", inputSchema=record()),
-    dict(name="dismiss-sheet", description="Swipe down to dismiss a sheet.", inputSchema=record()),
+    dict(name="dismiss_sheet", description="Swipe down to dismiss a sheet.", inputSchema=record()),
     dict(name="enter", description="Press Return.", inputSchema=record()),
     dict(name="relaunch", description="Restart the assigned app.", inputSchema=record()),
 ]
@@ -27,7 +27,8 @@ def act(name, args, size):
         subprocess.run([sys.executable, "scripts/ios/type.py", "--stdin", "--strict"],
                        input=args["text"].encode(), stdout=subprocess.DEVNULL, check=True)
         return
-    command = ["bash", "scripts/ios/gesture.sh", name]
+    gesture = "dismiss-sheet" if name == "dismiss_sheet" else name
+    command = ["bash", "scripts/ios/gesture.sh", gesture]
     if name == "tap":
         command.extend([str(args["x"]), str(args["y"])])
     elif name == "scroll":

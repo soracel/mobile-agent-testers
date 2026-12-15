@@ -14,22 +14,40 @@ const jobs = workflow.jobs
 const fields = workflow.on.workflow_dispatch.inputs
 assert.equal(Object.keys(fields).length, 25)
 const defaults = Object.fromEntries(Object.entries(fields).map(([key, input]) => [key, input.default]))
-const secrets = { CLAUDE_CODE_OAUTH_TOKEN: 'oauth', ANTHROPIC_API_KEY: 'api', LLM_API_KEY: 'provider' }
+const secrets = {
+  CLAUDE_CODE_OAUTH_TOKEN: 'private-oauth', ANTHROPIC_API_KEY: 'private-api',
+  LLM_API_KEY: 'private-provider', OPENAI_API_KEY: 'private-key'
+}
 
-// Run only the planning commands after checkout and results-key setup.
+// Observe package selection without installing anything or reaching a registry.
+function installedPackages(steps) {
+  const packages = []
+  for (const step of steps.filter(step => step.name?.startsWith('Install '))) {
+    const record = 'npm() { for arg; do case "$arg" in @*) echo "$arg" ;; esac; done; }'
+    const result = spawnSync('bash', ['-e', '-c', record + '\n' + step.run], { encoding: 'utf8', env: {} })
+    assert.equal(result.status, 0, result.stderr)
+    packages.push(...result.stdout.trim().split('\n').filter(Boolean))
+  }
+  return packages
+}
+
+// Run the planning commands after checkout and results-key setup.
 // Evaluate the downstream conditions and environment with GitHub's expression library.
-function dispatch(overrides) {
+function dispatch(overrides, vars = {}, credentials = secrets) {
+  let matrix, env
   const inputs = { ...defaults, ...overrides }
   const steps = {}
   const needs = {}
   function evaluate(source) {
-    const context = { inputs, steps, needs, secrets }
+    const context = { inputs, steps, needs, secrets: credentials, vars, matrix, env, github: {} }
     const expression = source.startsWith('${{') ? source.slice(3, -2) : source
-    const tokens = new Lexer(expression).lex().tokens
+    const tokens = new Lexer(expression.replaceAll('always()', 'true')).lex().tokens
     const tree = new Parser(tokens, Object.keys(context), []).parse()
     return new Evaluator(tree, JSON.parse(JSON.stringify(context), data.reviver)).evaluate().coerceString()
   }
-  const resolve = obj => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [k, evaluate(v)]))
+  const expand = value => value.replace(/\$\{\{.*?\}\}/g, evaluate)
+  const resolve = obj => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [k, expand(v)]))
+  const keys = obj => Object.values(obj).filter(v => Object.values(secrets).includes(v))
   const enabled = item => !item.if || evaluate(item.if) === 'true'
   const temp = mkdtempSync(join(tmpdir(), 'plan-'))
   const output = join(temp, 'outputs')
@@ -37,6 +55,7 @@ function dispatch(overrides) {
   try {
     for (const step of jobs.plan.steps) {
       if (!step.run || step.name === 'Check setup' || !enabled(step)) continue
+      assert.deepEqual(keys(resolve(step.env)), [])
       writeFileSync(output, '')
       const run = spawnSync('bash', ['-e', '-c', step.run], {
         encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...resolve(step.env) }
@@ -64,53 +83,116 @@ function dispatch(overrides) {
     const runs = enabled(job) && ready
     needs[name] = { result: runs ? 'success' : 'skipped' }
     if (runs) started.push(name)
+    if (runs && name.startsWith('build-')) {
+      assert.deepEqual(keys(resolve(job.env)), [])
+      for (const step of job.steps) assert.deepEqual(keys(resolve(step.env)), [])
+    }
   }
-  if (!started.includes('android')) return { error, started }
-  const android = jobs.android.steps
-  const env = android.find(step => step.env?.MODEL && enabled(step)).env
-  return {
-    error, started, model: evaluate(env.MODEL), repair: evaluate(env.REPAIR),
-    keys: Object.keys(secrets).map(key => evaluate(env[key])).filter(Boolean),
-    installsClaude: android.some(step => step.run?.includes('@anthropic-ai/claude-code') && enabled(step))
+  const testers = {}
+  for (const platform of ['android', 'ios']) {
+    if (!started.includes(platform)) continue
+    const job = jobs[platform]
+    env = resolve(job.env)
+    for (matrix of JSON.parse(needs.plan.outputs[platform])) {
+      const active = job.steps.filter(enabled)
+      const agent = active.find(step => step.env?.MODEL)
+      const auth = active.find(step => step.id === 'auth')
+      const encrypt = active.find(step => step.name === 'Encrypt results')
+      const upload = active.find(step => step.uses?.startsWith('actions/upload-artifact') && step.with.name.startsWith('results-'))
+      assert.deepEqual(keys(env), [])
+      for (const step of active) {
+        if (step !== auth && (platform === 'android' || step !== agent))
+          assert.deepEqual(keys(resolve(step.env)), [], step.name)
+      }
+      testers[matrix.persona] = {
+        auth: auth && { env: resolve(auth.env), run: auth.run },
+        keys: keys(resolve((auth || agent).env)),
+        encrypt: expand(encrypt.run), artifact: expand(upload.with.name), path: expand(upload.with.path),
+        env: { ...env, ...resolve(agent.env) },
+        run: agent.run || agent.with.script,
+        installs: installedPackages(active)
+      }
+    }
   }
+  return { error, started, testers }
 }
 
-const mobile = ['build-android', 'build-ios', 'android', 'ios']
-const normal = dispatch({})
-assert.deepEqual(normal.started, mobile)
-assert.equal(normal.model, 'sonnet')
-assert.ok(normal.installsClaude)
-const provider = dispatch({ model: 'provider/V:2', llm_base_url: 'https://example.org' })
-assert.equal(provider.model, 'provider/V:2')
-const repair = dispatch({ replay_traces: 'traces/demo-app', repair: '3, public' })
-assert.equal(repair.repair, '3, public')
-assert.ok(repair.installsClaude)
-
-for (const [inputs, message] of [
-  [{ model: 'codex:' }, /codex:<model-id>/],
-  [{ web_personas: 'tom', web_url: 'https://example.org' }, /web_personas/],
-  [{ map: 'robot+agent' }, /set map/],
-  [{ replay_traces: 'traces/demo-app', repair: '3, public' }, /clear repair/],
-  [{ brief: 'briefs/map.md' }, /change brief/],
-  [{ llm_base_url: 'https://example.org' }, /clear llm_base_url/],
-  [{}, /Codex missions are not available/],
-  [{ ios_personas: 'none' }, /Codex missions are not available/],
-  [{ map: 'robot' }, /Codex missions are not available/],
-]) {
-  const plan = dispatch({ model: 'codex:Example', ...inputs })
-  assert.match(plan.error, message)
-  assert.deepEqual(plan.started, [])
+// Pass the evaluated steps to the offline device and collection fixtures.
+if (process.argv[2] === '--dispatch') {
+  const { inputs, vars, credentials } = JSON.parse(readFileSync(0, 'utf8'))
+  console.log(JSON.stringify(dispatch(inputs, vars, credentials)))
+} else {
+  checkSelections()
 }
 
-for (const mode of [{ map: 'robot' }, { map: 'changes' }, { replay_traces: 'traces/demo-app', repair: '0' }]) {
-  const plan = dispatch({ ...mode, ios_personas: 'none', model: 'codex:Example' })
-  assert.deepEqual(plan.started, ['build-android', 'android'])
-  assert.equal(plan.installsClaude, false)
-  assert.deepEqual(plan.keys, [])
-  assert.equal(plan.model, '')
-  assert.equal(plan.repair, '')
+function checkSelections() {
+  const mobile = ['build-android', 'build-ios', 'android', 'ios']
+  const normal = dispatch({})
+  assert.deepEqual(normal.started, mobile)
+  for (const tester of Object.values(normal.testers)) {
+    assert.equal(tester.env.MODEL, 'sonnet')
+    assert.deepEqual(tester.installs, ['@anthropic-ai/claude-code'])
+    assert.deepEqual(tester.keys, ['private-oauth', 'private-api'])
+  }
+  const provider = dispatch({ model: 'provider/V:2', llm_base_url: 'https://example.org' })
+  assert.equal(provider.testers.anna.env.MODEL, 'provider/V:2')
+  for (const tester of Object.values(provider.testers)) assert.deepEqual(tester.keys, ['private-provider'])
+  const repair = dispatch({ replay_traces: 'traces/demo-app', repair: '3, public' })
+  assert.equal(repair.testers.anna.env.REPAIR, '3, public')
+  assert.equal(repair.testers.anna.installs.length, 1)
+
+  const codex = dispatch({ model: 'codex:gpt-5.5' })
+  assert.deepEqual(codex.started, mobile, codex.error)
+  assert.deepEqual(Object.keys(codex.testers), ['anna', 'malik', 'clara', 'jonas'])
+  for (const tester of Object.values(codex.testers)) {
+    assert.deepEqual(tester.keys, ['private-key'])
+    assert.equal(tester.env.AGENT, 'codex')
+    assert.equal(tester.env.MODEL, 'gpt-5.5')
+    assert.equal(tester.env.CODEX_MAX_ACTIONS, '40')
+    assert.equal(tester.env.CODEX_TIMEOUT_MINUTES, '20')
+    assert.deepEqual(tester.installs, ['@openai/codex@0.177.1'])
+  }
+
+  const limits = { CODEX_MAX_ACTIONS: '1', CODEX_TIMEOUT_MINUTES: '7' }
+  for (const { env } of Object.values(dispatch({ model: 'codex:gpt-5.5' }, limits).testers)) {
+    assert.equal(env.CODEX_MAX_ACTIONS, '1')
+    assert.equal(env.CODEX_TIMEOUT_MINUTES, '7')
+  }
+  for (const [name, value] of [['CODEX_MAX_ACTIONS', '0'], ['CODEX_TIMEOUT_MINUTES', '1.5'],
+    ['CODEX_MAX_ACTIONS', '2\nagent=claude'], ['CODEX_TIMEOUT_MINUTES', '360']]) {
+    const plan = dispatch({ model: 'codex:gpt-5.5', map: 'robot' }, { [name]: value })
+    assert.deepEqual(plan.started, [])
+    assert.ok(plan.error.includes(name))
+  }
+
+  for (const [inputs, message] of [
+    [{ model: 'codex:' }, /codex:<model-id>/],
+    [{ web_personas: 'tom', web_url: 'https://example.org' }, /web_personas/],
+    [{ map: 'robot+agent' }, /set map/],
+    [{ replay_traces: 'traces/demo-app', repair: '3, public' }, /clear repair/],
+    [{ brief: 'briefs/map.md' }, /change brief/],
+    [{ brief: 'briefs/improve.md' }, /AGENT_BRIEF.md/],
+    [{ bug_report: 'private bug' }, /clear bug_report/],
+    [{ llm_base_url: 'https://example.org' }, /clear llm_base_url/],
+  ]) {
+    const plan = dispatch({ model: 'codex:Example', ...inputs })
+    assert.match(plan.error, message)
+    assert.deepEqual(plan.started, [])
+  }
+
+  for (const mode of [{ map: 'robot' }, { map: 'changes' }, { replay_traces: 'traces/demo-app', repair: '0' }]) {
+    const plan = dispatch({ ...mode, ios_personas: 'none', model: 'codex:Example' }, { CODEX_MAX_ACTIONS: '0' })
+    assert.deepEqual(plan.started, ['build-android', 'android'])
+    const { env, installs } = plan.testers.anna
+    assert.deepEqual(installs, [])
+    assert.equal(env.MODEL, '')
+    assert.equal(env.REPAIR, '')
+    assert.deepEqual(plan.testers.anna.keys, [])
+  }
+  const mixed = dispatch({ model: 'codex:gpt-5.5', map: 'robot' })
+  assert.deepEqual(mixed.started, mobile)
+  assert.deepEqual(mixed.testers.anna.installs, [])
+  assert.deepEqual(mixed.testers.anna.keys, [])
+  assert.equal(mixed.testers.clara.env.AGENT, 'codex')
+  assert.deepEqual(mixed.testers.clara.keys, ['private-key'])
 }
-const mixed = dispatch({ map: 'robot' })
-assert.deepEqual(mixed.started, mobile)
-assert.deepEqual(mixed.keys, [])
-assert.equal(mixed.installsClaude, false)

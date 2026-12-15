@@ -167,7 +167,7 @@ def describe(status, details):
 def secret_name():
     if os.environ.get("LLM_BASE_URL"):
         return "LLM_API_KEY"
-    if os.environ.get("ANTHROPIC_API_KEY"):
+    if os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("USE_ANTHROPIC_API_KEY") == "true":
         return "ANTHROPIC_API_KEY"
     return "CLAUDE_CODE_OAUTH_TOKEN (token from claude setup-token)"
 

@@ -44,7 +44,8 @@ def emit(kind, **fields):
 
 
 rpc("initialize", protocolVersion="2025-06-18")
-tools = [dict(type="function", name=t["name"], parameters=t["inputSchema"])
+# The pinned CLI normalizes hyphens before advertising MCP tools to the model.
+tools = [dict(type="function", name=t["name"].replace("-", "_"), parameters=t["inputSchema"])
          for t in rpc("tools/list")["tools"]]
 namespace = dict(type="namespace", name="mcp__device", tools=tools)
 emit("thread.started")

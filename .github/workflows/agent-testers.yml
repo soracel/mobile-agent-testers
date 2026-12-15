@@ -1,5 +1,5 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by a headless Claude Code agent.
+# simulator to each persona, each driven by the selected agent CLI.
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile (planning only)"
+        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile exploration"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -105,6 +105,8 @@ jobs:
       android_agent: ${{ steps.selection.outputs.android_agent }}
       repair: ${{ steps.selection.outputs.repair }}
       model_json: ${{ steps.selection.outputs.model_json }}
+      max_actions: ${{ steps.selection.outputs.max_actions }}
+      timeout_minutes: ${{ steps.selection.outputs.timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -131,18 +133,16 @@ jobs:
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           HAS_WEB: ${{ steps.m.outputs.web != '[]' }}
+          HAS_IOS: ${{ steps.m.outputs.ios != '[]' }}
+          HAS_BUG_REPORT: ${{ inputs.bug_report != '' }}
+          CODEX_MAX_ACTIONS: ${{ vars.CODEX_MAX_ACTIONS }}
+          CODEX_TIMEOUT_MINUTES: ${{ vars.CODEX_TIMEOUT_MINUTES }}
           WEB_URL: ${{ inputs.web_url }}
           BRIEF: ${{ inputs.brief }}
           MAP: ${{ inputs.map }}
           REPLAY_TRACES: ${{ inputs.replay_traces }}
           REPAIR: ${{ inputs.repair }}
         run: python3 scripts/plan_agent.py >> "$GITHUB_OUTPUT"
-      # Remove this guard when the restricted mobile runner is connected (#9).
-      - name: Check Codex runner availability
-        if: steps.selection.outputs.agent == 'codex' && (steps.m.outputs.ios != '[]' || steps.selection.outputs.android_agent != 'none')
-        run: |
-          echo "::error::Codex missions are not available yet. Choose an unprefixed model for Claude Code or run Android without a model."
-          exit 1
 
   build-android:
     needs: plan
@@ -264,9 +264,11 @@ jobs:
 
   android:
     needs: [plan, build-android]
-    if: needs.plan.outputs.android_agent == 'claude' || needs.plan.outputs.android_agent == 'none'
+    if: needs.plan.outputs.android != '[]'
+    env:
+      AGENT: ${{ needs.plan.outputs.android_agent }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: ${{ needs.plan.outputs.android_agent == 'codex' && 360 || 120 }}
     strategy:
       fail-fast: false
       max-parallel: 10   # model usage: see "Costs and limits" in the README
@@ -281,9 +283,14 @@ jobs:
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
       - run: pip install -q pillow
-      - name: Install Claude Code
-        if: needs.plan.outputs.android_agent == 'claude'
+      - &install-claude
+        name: Install Claude Code
+        if: env.AGENT == 'claude'
         run: npm install -g --silent @anthropic-ai/claude-code
+      - &install-codex
+        name: Install the verified Codex CLI
+        if: env.AGENT == 'codex'
+        run: npm install -g --silent @openai/codex@0.177.1
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -345,11 +352,24 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
+      # The emulator action also launches SDK tools. Keep credentials out of
+      # its environment. The tester consumes this private file once at startup.
+      - name: Prepare the Android tester credential
+        id: auth
+        if: env.AGENT != 'none'
+        env:
+          OPENAI_API_KEY: &openai ${{ env.AGENT == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: &oauth ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: &anthropic ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.ANTHROPIC_API_KEY || '' }}
+          LLM_API_KEY: &provider ${{ env.AGENT == 'claude' && inputs.llm_base_url && secrets.LLM_API_KEY || '' }}
+        run: |
+          umask 077
+          set -C
+          printf '%s\0' "$OPENAI_API_KEY" "$CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_API_KEY" "$LLM_API_KEY" > "$RUNNER_TEMP/mobile.auth"
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.ANTHROPIC_API_KEY || '' }}
+          READ_MOBILE_AUTH: ${{ env.AGENT != 'none' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -361,9 +381,10 @@ jobs:
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ needs.plan.outputs.android_agent == 'claude' && fromJSON(needs.plan.outputs.model_json) || '' }}
+          MODEL: ${{ env.AGENT != 'none' && fromJSON(needs.plan.outputs.model_json) || '' }}
+          CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
+          CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}
           LLM_BASE_URL: ${{ needs.plan.outputs.android_agent == 'claude' && inputs.llm_base_url || '' }}
-          LLM_API_KEY: ${{ needs.plan.outputs.android_agent == 'claude' && secrets.LLM_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
@@ -385,6 +406,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.1
           script: bash scripts/android/run_agent.sh
+      - name: Remove any unused credential after a boot failure
+        if: always() && steps.auth.outcome == 'success'
+        run: rm -f "$RUNNER_TEMP/mobile.auth"
 
       # Counts, durations, hashes and step ids only: no text of the app, no typed text
       - name: Replays, public (replay_traces)
@@ -405,9 +429,11 @@ jobs:
 
   ios:
     needs: [plan, build-ios]
-    if: needs.plan.outputs.agent == 'claude'
+    if: needs.plan.outputs.ios != '[]'
+    env:
+      AGENT: ${{ needs.plan.outputs.agent }}
     runs-on: macos-15
-    timeout-minutes: 120
+    timeout-minutes: ${{ needs.plan.outputs.agent == 'codex' && 360 || 120 }}
     strategy:
       fail-fast: false
       max-parallel: 5   # free plan: 5 macOS jobs at once
@@ -425,11 +451,12 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow, Claude Code)
+      - name: Tools (AXe, Pillow)
         run: |
           brew install -q cameroncooke/axe/axe
           python3 -m pip install -q --break-system-packages pillow
-          npm install -g --silent @anthropic-ai/claude-code
+      - *install-claude
+      - *install-codex
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -478,8 +505,10 @@ jobs:
 
       - name: Agent
         env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: *openai
+          CLAUDE_CODE_OAUTH_TOKEN: *oauth
+          ANTHROPIC_API_KEY: *anthropic
+          LLM_API_KEY: *provider
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -491,8 +520,9 @@ jobs:
           APP_ID: ${{ inputs.app_id }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
+          CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
+          CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh

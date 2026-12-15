@@ -15,6 +15,9 @@ from agent_permissions import BUILTIN_TOOLS, READ_RULES  # noqa: E402
 
 DEVICE = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$RUNNER_TEMP/device.log"
+case "$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN$LLM_API_KEY$OPENAI_API_KEY" in
+  *private-*) touch "$RUNNER_TEMP/credential-leaked" ;;
+esac
 case "$*" in
   "shell getprop persist.sys.locale") echo "$LOCALE" ;;
   "dump packagename app.apk") echo com.example.shop ;;
@@ -39,6 +42,11 @@ for flag in ("-p", "--model", "--max-turns", "--output-format", "--tools", "--al
 args = parser.parse_args()
 with open("claude.jsonl", "a") as log:
     print(json.dumps({"args": vars(args), "env": dict(os.environ)}), file=log)
+
+# Emulate Claude Code's subprocess credential scrub for Bash tools.
+if os.getenv("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB") == "1":
+    for name in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "LLM_API_KEY"):
+        os.environ.pop(name, None)
 
 if os.environ.get("REFUSE_KEY"):
     print('{"type":"result","is_error":true,"result":"private failure"}')
@@ -112,7 +120,9 @@ class MobileAgent(unittest.TestCase):
         self.assertEqual(proc.returncode, expected_exit, proc.stdout + proc.stderr)
         self.results = work / "results"
         self.folder = self.results / env["PERSONA"]
-        self.device = (work / "device.log").read_text().splitlines()
+        self.assertFalse((work / "credential-leaked").exists(), "Device helpers inherited a model credential")
+        device = work / "device.log"
+        self.device = device.read_text().splitlines() if device.exists() else []
         self.summary = (work / "summary").read_text() if (work / "summary").exists() else ""
         self.public = proc.stdout + proc.stderr + self.summary
         self.assertNotIn("private", self.public)
@@ -214,6 +224,14 @@ class MobileAgent(unittest.TestCase):
                                 LLM_BASE_URL="https://provider.example/api", CLAUDE_CODE_OAUTH_TOKEN="private-oauth")
         self.assertEqual(calls, [])
         self.assertIn("LLM_API_KEY", self.public)
+
+    def test_planned_claude_mission_requires_a_claude_credential(self):
+        for platform in ("android", "ios"):
+            with self.subTest(platform=platform):
+                calls = self.run_mobile(platform, expected_exit=1, AGENT="claude", UDID="SIM-42",
+                                        OPENAI_API_KEY="private-other")
+                self.assertEqual(calls, [])
+                self.assertIn("ANTHROPIC_API_KEY", self.public)
 
     def test_cli_failure_keeps_diagnostics_private_and_reports_the_exit_code_without_failing_the_job(self):
         self.run_mobile("ios", UDID="SIM-42", PERSONA="jonas", REFUSE_KEY="1", ANTHROPIC_API_KEY="private-key")

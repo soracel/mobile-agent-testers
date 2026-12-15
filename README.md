@@ -47,8 +47,9 @@ On an Apple Silicon Mac, you can [check local prerequisites](docs/local.md)
 for Android and iOS together using your ChatGPT sign-in. This check needs
 no GitHub setup and runs no missions.
 
-For Codex, use a checkout that includes the OpenAI option in both setup
-scripts. For an existing fork, skip to the secret command below.
+For Codex, start from a fork with the Codex workflow and run `./setup.sh`
+or `.\setup.ps1` in your clone. If the fork is already configured, skip to
+the secret command below. For the original Claude Code template, run
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
@@ -62,20 +63,27 @@ the repository name before pasting a credential at the hidden prompt.
 - **Codex** — Choose **3** for an OpenAI API key. No Claude account is required.
   On an already configured fork, run `gh secret set OPENAI_API_KEY -R OWNER/REPO`
   and paste the key when prompted. This keeps your results key intact.
-  **Codex missions aren't available yet.** Once your workflow
-  supports Codex missions, pass `-f 'model=codex:<model-id>'` on every run.
-  [Choose a model and check what it receives](docs/configuration.md#codex-in-github-actions).
+  For Android and iOS exploration, pass `-f 'model=codex:<model-id>'` on
+  every dispatch. Replace `<model-id>` with a bundled model your API project
+  can use. Each tester gets 40 device actions and 20 minutes by default.
+  [Choose a model, change the limits and recover incomplete runs](docs/configuration.md#codex-in-github-actions).
 - **Claude Code** — Choose **1** for a subscription token or **2** for an Anthropic
-  API key. The following commands use Claude Code by default.
+  API key. Omitting `model` runs Claude Code with `sonnet`.
 
 ```bash
-gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
+# Pick one demo command. The defaults select two Android and two iOS testers.
+gh workflow run agent-testers.yml -f 'model=codex:<model-id>'
+gh workflow run agent-testers.yml     # Claude Code
 bash scripts/collect.sh RUN_ID         # decrypts reports, writes runs/<id>/SUMMARY.md
 
-# Then test your own app
+# Then test your own app (add the same model flag for Codex)
 gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
   -f android_personas=anna,malik -f ios_personas=clara,jonas
 ```
+
+Check the **Codex persona runs** section of the private summary even when
+Actions is green. An incomplete run warns and preserves its encrypted
+diagnostics. Only completed runs count toward scores and clean tests.
 
 Or let Claude set it up for you: `/plugin marketplace add pierridotite/mobile-agent-testers`, then `/plugin install mobile-agent-testers@mobile-agent-testers`.
 

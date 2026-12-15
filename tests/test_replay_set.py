@@ -125,7 +125,8 @@ class ReplaySet(unittest.TestCase):
         self.assertIn(TYPED, (self.out / "replays.txt").read_text())   # private, encrypted with the results
         replay_env = [env for args, env in zip(tools.calls, tools.envs) if "replay" in args][0]
         self.assertEqual(replay_env["ECR_PARAM_TEXT_1"], TYPED)
-        self.assertNotIn("ANTHROPIC_API_KEY", replay_env)
+        for env in tools.envs:
+            self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("REPLAY_PARAMS", replay_env)
 
     def test_the_secret_adds_typed_texts_to_the_file_and_wins(self):

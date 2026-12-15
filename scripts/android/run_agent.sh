@@ -107,8 +107,12 @@ fi
 if [ -n "${REPLAY_TRACES:-}" ]; then
   # repair: "3" or "3, public" (scripts/repair.py): proposals of the agent, checked by ecr repair
   REPAIR_N=$(printf '%s' "${REPAIR:-}" | tr -cd '0-9' | cut -c1); case "${REPAIR:-}" in *public*) export PUBLIC_PROPOSALS=true ;; esac
-  [ -n "$REPAIR_N" ] && [ "$REPAIR_N" != 0 ] && { source scripts/llm_env.sh || exit 1; }
-  python3 scripts/replay_set.py "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
+  replay=(python3 scripts/replay_set.py)
+  if [ -n "$REPAIR_N" ] && [ "$REPAIR_N" != 0 ]; then
+    source scripts/mobile_agent.sh || exit 1
+    replay=(with_claude_credentials "${replay[@]}")
+  fi
+  "${replay[@]}" "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
     --times "${REPLAY_TIMES:-20}" --closed-group "${REPLAY_CLOSED_GROUP:-}" --apk app.apk --repair "${REPAIR_N:-0}" || true   # never fails the run
   echo "Replays finished, $(find "results/$PERSONA" -type f | wc -l) files"
   exit 0

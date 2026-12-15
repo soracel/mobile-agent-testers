@@ -23,7 +23,9 @@ For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGEN
 - For Android, select a disposable emulator with `ANDROID_SERIAL`. Gestures use real pixels.
 - For iOS, set `UDID` to the UUID of a booted disposable Simulator with the persona's language and keyboard configured. Provide the Simulator app under `app/`. The runner uses AXe and Pillow to return screenshots and element centres in points.
 
-Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. Hosted dispatch remains disabled pending [#9](https://github.com/soracel/mobile-agent-testers/issues/9).
+Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. See [hosted dispatch](docs/configuration.md#codex-in-github-actions).
+
+For offline dispatch through encrypted collection, install the optional test dependencies once with `npm install --prefix tests --no-save --no-package-lock --ignore-scripts @actions/expressions@0.3.62 yaml@2.9.1`. Then run the Python suite as above.
 
 After decryption, check the **Codex persona runs** section of `SUMMARY.md` before interpreting an empty issue list. Incomplete runs stay out of the scores and clean counts. Check the reason in `results/agent-output.json` and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log` alongside it. The status reader reports device actions and available token counts. Cached and reasoning tokens are breakdowns of usage, so don't add them to the input and output counts.
 
