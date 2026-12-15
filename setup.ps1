@@ -32,10 +32,23 @@ $keyDir = Join-Path $HOME ".mobile-agent-testers"
 New-Item -ItemType Directory -Force -Path $keyDir | Out-Null
 $priv = Join-Path $keyDir (($repo -replace "/", "_") + ".pem")
 if (-not (Test-Path $priv)) {
-  & $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out $priv
-  Write-Host "Private key created: $priv (keep it safe, never commit it)"
+  # Match the workflow's template fingerprint even on a CRLF checkout.
+  $templateKey = "3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551"
+  $fingerprint = $null
+  if ((Test-Path results_public.pem) -and ($secrets -contains "ARTIFACT_PASSPHRASE")) {
+    $publicKey = [IO.File]::ReadAllText((Resolve-Path results_public.pem))
+    $pem = [Text.Encoding]::ASCII.GetBytes($publicKey.Replace("`r", ""))
+    $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($pem)
+    if ($pem.Length) { $fingerprint = [BitConverter]::ToString($hash) -replace "-", "" }
+  }
+  if ($fingerprint -and $fingerprint -ne $templateKey) {
+    Write-Host "Keeping results_public.pem. Collect reports on the machine that holds the private key."
+  } else {
+    & $openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out $priv
+    if ($LASTEXITCODE -ne 0) { throw "Could not generate the results key." }
+    Write-Host "Private key created: $priv (keep it safe, never commit it)"
+  }
 }
-& $openssl pkey -in $priv -pubout -out results_public.pem
 
 if ($secrets -notcontains "ARTIFACT_PASSPHRASE") {
   $bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
@@ -46,7 +59,8 @@ if ($secrets -notcontains "ARTIFACT_PASSPHRASE") {
   } finally { Remove-Variable passphrase }
   Write-Host "Secret ARTIFACT_PASSPHRASE set"
 }
-if ($secrets -contains "OPENAI_API_KEY") {
+$hasOpenAI = $secrets -contains "OPENAI_API_KEY"
+if ($hasOpenAI) {
   Write-Host "OPENAI_API_KEY already set on $repo"
 } elseif ($secrets -contains "CLAUDE_CODE_OAUTH_TOKEN" -or $secrets -contains "ANTHROPIC_API_KEY") {
   Write-Host "Claude is configured. Add Codex separately to keep your results key."
@@ -61,7 +75,7 @@ if ($secrets -contains "OPENAI_API_KEY") {
   switch ($choice) {
     "1" { $name = "CLAUDE_CODE_OAUTH_TOKEN"; $prefix = "sk-ant-oat" }
     "2" { $name = "ANTHROPIC_API_KEY"; $prefix = "sk-ant-api" }
-    "3" { $name = "OPENAI_API_KEY"; $prefix = "sk-" }
+    "3" { $name = "OPENAI_API_KEY"; $prefix = "sk-"; $hasOpenAI = $true }
   }
   do {
     $secure = Read-Host "Paste it (hidden)" -AsSecureString
@@ -76,22 +90,25 @@ if ($secrets -contains "OPENAI_API_KEY") {
     if ($LASTEXITCODE -ne 0) { throw "Could not set $name on $repo." }
   } finally { Remove-Variable plain }
   Write-Host "Secret $name set"
-  $secrets += $name
 }
 
-git add -- results_public.pem
-if ($LASTEXITCODE -ne 0) { throw "Could not stage the results public key." }
-git diff --cached --quiet -- results_public.pem
-if ($LASTEXITCODE -gt 1) { throw "Could not check the results public key." }
-if ($LASTEXITCODE -eq 1) {
-  git commit -qm "Add results public key" -- results_public.pem
-  if ($LASTEXITCODE -ne 0) { throw "Could not commit the results public key." }
-  git push -q
-  if ($LASTEXITCODE -ne 0) { throw "Could not push the results public key." }
-  Write-Host "Public key committed and pushed"
+if (Test-Path $priv) {
+  & $openssl pkey -in $priv -pubout -out results_public.pem
+  if ($LASTEXITCODE -ne 0) { throw "Could not export the results public key." }
+  git add -- results_public.pem
+  if ($LASTEXITCODE -ne 0) { throw "Could not stage the results public key." }
+  git diff --cached --quiet -- results_public.pem
+  if ($LASTEXITCODE -gt 1) { throw "Could not check the results public key." }
+  if ($LASTEXITCODE -eq 1) {
+    git commit -qm "Add results public key" -- results_public.pem
+    if ($LASTEXITCODE -ne 0) { throw "Could not commit the results public key." }
+    git push -q
+    if ($LASTEXITCODE -ne 0) { throw "Could not push the results public key." }
+    Write-Host "Public key committed and pushed"
+  }
 }
 Write-Host ""
-if ($secrets -contains "OPENAI_API_KEY") {
+if ($hasOpenAI) {
   Write-Host "Done. Once your workflow supports Codex, replace <model-id> with an OpenAI model ID."
   Write-Host "  gh workflow run agent-testers.yml -f 'model=codex:<model-id>'"
 } else {

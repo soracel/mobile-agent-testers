@@ -21,17 +21,28 @@ SECRETS=$(gh secret list -R "$REPO" --json name -q '.[].name')
 KEYDIR="$HOME/.mobile-agent-testers"; mkdir -p "$KEYDIR"; chmod 700 "$KEYDIR"
 PRIV="$KEYDIR/${REPO//\//_}.pem"
 if [ ! -f "$PRIV" ]; then
-  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out "$PRIV" 2>/dev/null
-  chmod 600 "$PRIV"
-  echo "Private key created: $PRIV (keep it safe, never commit it)"
+  # Match the workflow's template fingerprint even on a CRLF checkout.
+  TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
+  FINGERPRINT=""
+  if [ -s results_public.pem ] && grep -qx ARTIFACT_PASSPHRASE <<<"$SECRETS"; then
+    FINGERPRINT=$(tr -d '\r' < results_public.pem | openssl dgst -sha256)
+  fi
+  if [[ -n "$FINGERPRINT" && "$FINGERPRINT" != *"$TEMPLATE_KEY" ]]; then
+    echo "Keeping results_public.pem. Collect reports on the machine that holds the private key."
+  else
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out "$PRIV" 2>/dev/null
+    chmod 600 "$PRIV"
+    echo "Private key created: $PRIV (keep it safe, never commit it)"
+  fi
 fi
-openssl pkey -in "$PRIV" -pubout -out results_public.pem
 
 if ! grep -qx ARTIFACT_PASSPHRASE <<<"$SECRETS"; then
   openssl rand -hex 32 | gh secret set ARTIFACT_PASSPHRASE -R "$REPO"
   echo "Secret ARTIFACT_PASSPHRASE set"
 fi
+HAS_OPENAI=false
 if grep -qx OPENAI_API_KEY <<<"$SECRETS"; then
+  HAS_OPENAI=true
   echo "OPENAI_API_KEY already set on $REPO"
 elif grep -qxE 'CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY' <<<"$SECRETS"; then
   echo "Claude is configured. Add Codex separately to keep your results key."
@@ -50,7 +61,7 @@ else
   elif [ "$CHOICE" = 2 ]; then
     NAME=ANTHROPIC_API_KEY PREFIX=sk-ant-api KIND="Anthropic API key"
   else
-    NAME=OPENAI_API_KEY PREFIX=sk- KIND="OpenAI API key"
+    NAME=OPENAI_API_KEY PREFIX=sk- KIND="OpenAI API key" HAS_OPENAI=true
   fi
   while :; do
     read -rsp "Paste it (hidden): " VALUE; echo
@@ -69,17 +80,19 @@ else
   printf '%s' "$VALUE" | gh secret set "$NAME" -R "$REPO"
   unset VALUE
   echo "Secret $NAME set"
-  SECRETS+=$'\n'"$NAME"
 fi
 
-git add -- results_public.pem
-if ! git diff --cached --quiet -- results_public.pem; then
-  git commit -qm "Add results public key" -- results_public.pem
-  git push -q
-  echo "Public key committed and pushed"
+if [ -f "$PRIV" ]; then
+  openssl pkey -in "$PRIV" -pubout -out results_public.pem
+  git add -- results_public.pem
+  if ! git diff --cached --quiet -- results_public.pem; then
+    git commit -qm "Add results public key" -- results_public.pem
+    git push -q
+    echo "Public key committed and pushed"
+  fi
 fi
 echo
-if grep -qx OPENAI_API_KEY <<<"$SECRETS"; then
+if [ "$HAS_OPENAI" = true ]; then
   echo "Done. Once your workflow supports Codex, replace <model-id> with an OpenAI model ID."
   echo "  gh workflow run agent-testers.yml -f 'model=codex:<model-id>'"
 else

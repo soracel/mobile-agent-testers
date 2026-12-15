@@ -1,4 +1,5 @@
 """Offline setup with stand-ins for gh, git and curl, answers typed on stdin."""
+import hashlib
 import os
 import re
 import shutil
@@ -45,7 +46,8 @@ class SetupTests:
         subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:2048",
                         "-out", str(keys / "someone_testers.pem")], check=True, capture_output=True)
 
-    def run_setup(self, answers, visibility="PUBLIC", existing="ARTIFACT_PASSPHRASE", fresh=False, fail=""):
+    def run_setup(self, answers, visibility="PUBLIC", existing="ARTIFACT_PASSPHRASE",
+                  fresh=False, fail="", public_key=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         work = Path(temp.name) / "repo"
@@ -62,6 +64,9 @@ class SetupTests:
                "EXISTING_SECRETS": existing, "FAIL_SECRET": fail}
         if fresh:
             self.remote = self.prepare_local_remote(work, env)
+        if public_key is not None:
+            env["HOME"] = temp.name
+            (work / "results_public.pem").write_bytes(public_key)
         proc = subprocess.run(self.command, cwd=work, input=answers, capture_output=True,
                               text=True, env=env, timeout=30)
         self.work = work
@@ -90,6 +95,12 @@ class SetupTests:
         self.assertIn("model=codex:<model-id>", output)
         self.assertNotRegex(output, r"(?m)^\s*gh workflow run agent-testers\.yml\s*$")
 
+    def assert_secret_private(self, key, proc, secrets):
+        self.assertNotIn(key, proc.stdout + proc.stderr)
+        for path in list(secrets.glob("*-args")) + list(self.work.rglob("*")):
+            if path.is_file():
+                self.assertNotIn(key.encode(), path.read_bytes(), str(path))
+
     def test_openai_only_setup_keeps_the_key_private_and_selects_codex(self):
         key = "sk-proj-offline-setup-sentinel"
         proc, secrets = self.run_setup(f"3\n\n  {key}  \n", existing="")
@@ -98,10 +109,7 @@ class SetupTests:
         self.assertRegex((secrets / "ARTIFACT_PASSPHRASE").read_text(), r"^[a-f0-9]{64}$")
         self.assertIn("BEGIN PUBLIC KEY", (self.work / "results_public.pem").read_text())
         self.assertFalse((secrets / "curl-args").exists())
-        self.assertNotIn(key, proc.stdout + proc.stderr)
-        for path in list(secrets.glob("*-args")) + list(self.work.rglob("*")):
-            if path.is_file():
-                self.assertNotIn(key.encode(), path.read_bytes(), str(path))
+        self.assert_secret_private(key, proc, secrets)
         self.assert_codex_instructions(proc.stdout)
 
     def test_existing_openai_secret_skips_the_prompt_and_preserves_results_setup(self):
@@ -121,6 +129,28 @@ class SetupTests:
         self.assertIn("gh secret set OPENAI_API_KEY -R someone/testers", proc.stdout)
         self.assertIn("gh workflow run agent-testers.yml\n", proc.stdout)
 
+    def test_another_machine_preserves_the_forks_public_key(self):
+        private = self.home / ".mobile-agent-testers" / "someone_testers.pem"
+        public = subprocess.check_output(["openssl", "pkey", "-in", private, "-pubout"])
+        proc, secrets = self.run_setup("", existing="ARTIFACT_PASSPHRASE\nCLAUDE_CODE_OAUTH_TOKEN",
+                                       public_key=public)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.work / "results_public.pem").read_bytes(), public)
+        self.assertFalse((self.work.parent / ".mobile-agent-testers" / private.name).exists())
+        self.assertNotIn("secret set", (secrets / "gh-args").read_text())
+        self.assertIn("gh secret set OPENAI_API_KEY -R someone/testers", proc.stdout)
+
+    def test_preconfigured_secrets_still_replace_the_shipped_template_key(self):
+        template = (ROOT / "results_public.pem").read_bytes().replace(b"\r", b"")
+        if hashlib.sha256(template).hexdigest() != "3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551":
+            self.skipTest("This fork has already replaced the template key")
+        proc, _ = self.run_setup("", existing="ARTIFACT_PASSPHRASE\nOPENAI_API_KEY",
+                                 public_key=template.replace(b"\n", b"\r\n"))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertNotEqual((self.work / "results_public.pem").read_bytes().replace(b"\r", b""), template)
+        self.assertTrue((self.work.parent / ".mobile-agent-testers" / "someone_testers.pem").is_file())
+        self.assert_codex_instructions(proc.stdout)
+
     def test_failed_secret_lookup_leaves_secrets_and_results_key_untouched(self):
         proc, secrets = self.run_setup("", fail="list")
         self.assertNotEqual(proc.returncode, 0)
@@ -131,7 +161,7 @@ class SetupTests:
         key = "sk-proj-rejected-sentinel"
         proc, secrets = self.run_setup(f"3\n{key}\n", fail="OPENAI_API_KEY")
         self.assertNotEqual(proc.returncode, 0)
-        self.assertNotIn(key, proc.stdout + proc.stderr + (secrets / "gh-args").read_text())
+        self.assert_secret_private(key, proc, secrets)
         self.assertNotIn("gh workflow run", proc.stdout)
         if (secrets / "git-args").exists():
             self.assertNotIn("commit", (secrets / "git-args").read_text())
@@ -150,6 +180,7 @@ class SetupTests:
         proc, secrets = self.run_setup("5\n1\n\n  sk-ant-oat01-abc \n")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual((secrets / "CLAUDE_CODE_OAUTH_TOKEN").read_text().rstrip("\n"), "sk-ant-oat01-abc")
+        self.assert_secret_private("sk-ant-oat01-abc", proc, secrets)
         self.assertIn("Nothing pasted", proc.stdout)
         self.assertNotIn("Warning", proc.stdout)
         self.assertFalse((secrets / "curl-args").exists())   # tokens are not checked online
@@ -157,7 +188,7 @@ class SetupTests:
         self.assertIn("gh run watch", proc.stdout)
 
 
-class Setup(SetupTests, unittest.TestCase):
+class SetupBash(SetupTests, unittest.TestCase):
     script = "setup.sh"
     command = ["bash", script]
 
@@ -198,7 +229,7 @@ class SetupPowerShell(SetupTests, unittest.TestCase):
         proc, secrets = self.run_setup("2\nsk-ant-api03-good\n")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual((secrets / "ANTHROPIC_API_KEY").read_text().rstrip("\n"), "sk-ant-api03-good")
-        self.assertNotIn("sk-ant-api03-good", proc.stdout + proc.stderr + (secrets / "gh-args").read_text())
+        self.assert_secret_private("sk-ant-api03-good", proc, secrets)
         self.assertIn("gh workflow run agent-testers.yml\n", proc.stdout)
 
 
