@@ -14,6 +14,7 @@ import traceback
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
+from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
 from codex_runner.gate import gate  # noqa: E402
 from codex_runner.session import RestrictionError, require  # noqa: E402
@@ -86,8 +87,9 @@ def run(settings):
     model = os.environ.get("MODEL", "")
     require(model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model), "codex:<model-id>")
     require(Path(os.environ["BRIEF"]).resolve() == Path("AGENT_BRIEF.md").resolve(), "exploration brief")
+    platform = os.environ["MOBILE_PLATFORM"]
     persona, = [p for p in json.loads(Path("personas.json").read_text(encoding="utf-8"))
-                if p["id"] == os.environ["PERSONA"] and p["platform"] == "android"]
+                if p["id"] == os.environ["PERSONA"] and p["platform"] == platform]
     folder = RESULTS / persona["id"]
     for path in (folder / "report.md", folder / "findings.json"):
         path.unlink(missing_ok=True)
@@ -99,14 +101,15 @@ def run(settings):
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         env["CODEX_HOME"] = str(work)
-        session = Exploration(model, brief, folder, work / "screen.json", limit)
-        device_env = {k: os.environ[k] for k in ("PATH", "HOME", "ANDROID_SERIAL", "ECR_REAL_ADB",
-                      "ECR_ACTION_LOG", "COLOR_FILTER") if k in os.environ}
+        session = Exploration(model, brief, folder, work / "screen.json", limit, platform)
+        keys = ("PATH", "HOME", "COLOR_FILTER", *PLATFORMS[platform].ENV)
+        device_env = {k: os.environ[k] for k in keys if k in os.environ}
         device_env["RUNNER_TEMP"] = tmp
-        device = dict(root=os.getcwd(), folder=str(folder), env=device_env, state=str(session.state), limit=limit)
+        device = dict(platform=platform, root=os.getcwd(), folder=str(folder), env=device_env,
+                      state=str(session.state), limit=limit)
         (work / "device-input").write_text(json.dumps(device))
         with gate(session, env["MOBILE_SESSION"], key) as server:
-            args = command(cli, work, server.server_port, env, session, HERE / "android.py", chatgpt=False)
+            args = command(cli, work, server.server_port, env, session, HERE / "device.py", chatgpt=False)
             code = execute(args, work, env, session, server, minutes)
             finish(session, code, server.failure)
     return 0

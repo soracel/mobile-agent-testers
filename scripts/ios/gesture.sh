@@ -5,6 +5,11 @@
 set -euo pipefail
 : "${UDID:?UDID missing}" "${APP_ID:?APP_ID missing}"
 size() {
+  if [ -n "${SCREEN_WIDTH_POINTS:-}" ] && [ -n "${SCREEN_HEIGHT_POINTS:-}" ]; then
+    W=$SCREEN_WIDTH_POINTS
+    H=$SCREEN_HEIGHT_POINTS
+    return
+  fi
   W=$(cat "${RUNNER_TEMP:-/tmp}/width_points" 2>/dev/null || echo 390)
   H=$(python3 -c "import glob,os;from PIL import Image
 f=sorted(glob.glob('results/**/*.png',recursive=True),key=os.path.getmtime)

@@ -4,37 +4,14 @@
 # installs the app and hands the emulator to the selected agent. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
-# The workflow passes the planned agent and model separately. Direct callers
-# can also supply the model input as written, e.g. MODEL=codex:gpt-5.5.
-if [ "${MAP:-none}" = none ] && [ -z "${REPLAY_TRACES:-}" ]; then
-  case "${MODEL:-}" in
-    codex|codex:*) AGENT=codex; export MODEL="${MODEL#codex:}" ;;
-  esac
-fi
+source scripts/codex_runner/setup.sh android || exit 1
 if [ "${AGENT:-}" = codex ]; then
-  umask 077
-  unset MISSION_KEY
-  MISSION_KEY=${OPENAI_API_KEY:-}
-  unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN LLM_API_KEY
-  if [ "${MAP:-none}" != none ] || [ -n "${REPLAY_TRACES:-}${LLM_BASE_URL:-}" ] || [[ ! "$PERSONA" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    echo "::error::Codex requires an Android exploration without a provider override"; exit 1
-  fi
-  # Keep all setup and device diagnostics private. Only the runner reports
-  # status on the original stdout. Pin adb (including the shim) before setup.
-  mkdir -p results || exit 1
-  exec 3>&1 >results/device.log 2>&1
   ANDROID_SERIAL=${ANDROID_SERIAL:-$(adb get-serialno)}
   if [[ ! "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]; then
     echo "::error::Set ANDROID_SERIAL to the assigned Android emulator" >&3; exit 1
   fi
   export ANDROID_SERIAL
-  trap 'echo "::error::Android setup failed. Check device diagnostics." >&3' EXIT
 fi
-# Claude's existing setup is best effort. Codex must not report on stale settings
-# or a previously installed APK when a setup command failed.
-setup_failed() {
-  if [ "${AGENT:-}" = codex ]; then exit 1; fi
-}
 adb wait-for-device || setup_failed
 mkdir -p "results/$PERSONA"
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
