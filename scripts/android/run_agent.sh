@@ -115,10 +115,7 @@ fi
 # with robot+agent, an agent is called only when the robot met a form it could not pass.
 ECR_REAL_ADB="$(command -v adb)"
 export ECR_REAL_ADB
-# The app under test writes the text this agent reads, so a tool grant is a trust boundary.
-# Read is the files the briefs name (not the workspace: .git/config holds a token), writes stay
-# in results/. No `cat`: Read covers the same files.
-ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
+DEVICE_TOOLS="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*)"
 SETTINGS="Device: ${DEVICE}, font scale x${FONT_SCALE:-1.0}, theme ${THEME:-light}${A11Y}, language $LOCALE."
 CODE=0
 # The map maker's agent, for the forms the robot could not pass: map_agent <model> <folder>
@@ -128,11 +125,10 @@ map_agent() {
   ECR_ACTION_LOG="$PWD/$dir/actions.tsv"; export ECR_ACTION_LOG; : > "$ECR_ACTION_LOG"
   adb shell am force-stop "$APP_ID"; adb shell pm clear "$APP_ID" >/dev/null   # a clean start, as the trace's launchApp
   adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6
-  PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read briefs/map.md and personas.json. A robot with no model already mapped this app: results/$PERSONA/report.md lists the screens it found and, under 'Forms the robot could not pass', the forms where it stopped. Do not map again what it found: go to each of those forms, find what they need to go further (test data only) and map the screens behind them. Your folder is $dir: take screenshots with python3 scripts/android/screen.py $dir NN, and write report.md and findings.json there. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS" \
-    --model "$model" --max-turns 200 --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" \
-    > results/agent-output.json 2> results/agent-errors.txt
+  PATH="$PWD/scripts/android/shim:$PATH" run_mobile_agent \
+    "Read briefs/map.md and personas.json. A robot with no model already mapped this app: results/$PERSONA/report.md lists the screens it found and, under 'Forms the robot could not pass', the forms where it stopped. Do not map again what it found: go to each of those forms, find what they need to go further (test data only) and map the screens behind them. Your folder is $dir: take screenshots with python3 scripts/android/screen.py $dir NN, and write report.md and findings.json there. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS" \
+    "$DEVICE_TOOLS" "$model" 200
   CODE=$?
-  python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
   python3 scripts/ecr_trace.py "$dir" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true
 }
 case "${MAP:-none}" in
@@ -140,7 +136,7 @@ case "${MAP:-none}" in
     PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/android/crawl.py "results/$PERSONA" --app-id "$APP_ID" --persona "$PERSONA" || true
     BLOCKED=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("blocked", [])))' "results/$PERSONA/findings.json" 2>/dev/null || echo 0)
     if [ "$MAP" != robot ] && [ "$BLOCKED" -gt 0 ]; then
-      source scripts/llm_env.sh || exit 1
+      source scripts/mobile_agent.sh || exit 1
       AGENT_DIR="results/$PERSONA/agent"
       # robot+haiku: Haiku tries the forms first; the model input (Sonnet by default) is
       # called only when Haiku opened no screen the robot had not found
@@ -162,15 +158,14 @@ case "${MAP:-none}" in
     fi
     python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --haiku-output results/agent-output-haiku.json || true ;;
   *)
-    source scripts/llm_env.sh || exit 1
+    source scripts/mobile_agent.sh || exit 1
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
-    PATH="$PWD/scripts/android/shim:$PATH" claude -p "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
-      --model "${MODEL:-sonnet}" --max-turns 400 --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" \
-      > results/agent-output.json 2> results/agent-errors.txt
+    PATH="$PWD/scripts/android/shim:$PATH" run_mobile_agent \
+      "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
+      "$DEVICE_TOOLS"
     CODE=$?
-    python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
     python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run
     # When traces are kept for this persona and app (traces/<app>/<persona>/): did the agent reach their last screen?
     python3 scripts/goal_check.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" || true

@@ -119,12 +119,5 @@ class Output(unittest.TestCase):
             self.assertNotRegex(title, "[:,%\n]")
 
 
-class Wiring(unittest.TestCase):
-    def test_both_platforms_and_collect_call_it(self):
-        for f in ("scripts/ios/run_agent.sh", "scripts/android/run_agent.sh", "scripts/collect.sh"):
-            with self.subTest(f=f):
-                self.assertIn("agent_status.py", (ROOT / f).read_text(encoding="utf-8"))
-
-
 if __name__ == "__main__":
     unittest.main()

@@ -16,13 +16,11 @@ The README exists in seven languages (translations in [i18n/](i18n/)). Change th
 
 ### Other agent CLIs (OpenCode, Codex CLI, Gemini CLI, Goose...)
 
-The agent is one command per platform: the `claude -p` call in [scripts/ios/run_agent.sh](scripts/ios/run_agent.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh). Everything else is plain: the tools are scripts (`screen.py`, `gesture.sh` or `adb`, `type.py`) and the mission is a Markdown brief ([AGENT_BRIEF.md](AGENT_BRIEF.md), or a file of [briefs/](briefs/)).
-
-A good shape: an `agent` input in [.github/workflows/agent-testers.yml](.github/workflows/agent-testers.yml) (default: Claude Code), and one sourced script that builds the command for each CLI, next to [scripts/llm_env.sh](scripts/llm_env.sh).
+[scripts/mobile_agent.sh](scripts/mobile_agent.sh) launches Claude Code for both mobile platforms. The [iOS](scripts/ios/run_agent.sh) and [Android](scripts/android/run_agent.sh) runners supply the prompt and device commands. The mission comes from [AGENT_BRIEF.md](AGENT_BRIEF.md) or a file in [briefs/](briefs/).
 
 The CLI must be able to run shell commands headless, limited to the tools of the brief (today's allowlist is in `--allowedTools`), read the PNG that `screen.py` writes, write two files under `results/<persona>/`, and stop on its own. [scripts/agent_status.py](scripts/agent_status.py) reads Claude Code's JSON output to say how a run ended: add the new CLI's output there, with tests.
 
-Test it offline with a stand-in for the CLI on `PATH`, like [tests/test_build_args.py](tests/test_build_args.py) does for `flutter`.
+Test both entry points offline with stand-ins for the CLI and device tools, as in [tests/test_mobile_agent.py](tests/test_mobile_agent.py).
 
 ### Web apps
 

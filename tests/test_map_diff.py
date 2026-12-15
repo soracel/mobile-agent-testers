@@ -102,14 +102,6 @@ class MapDiffTest(unittest.TestCase):
         self.assertEqual(map_diff.find(APP, traces), traces / "shop" / "map.json")
         self.assertEqual(map_diff.find(APP, traces / "shop"), traces / "shop" / "map.json")   # replay_traces=traces/shop
 
-    def test_the_runner_checks_changes_before_the_replays_and_calls_no_agent(self):
-        text = (ROOT / "scripts/android/run_agent.sh").read_text()
-        block = text[text.index('if [ "${MAP:-none}" = changes ]'):text.index('if [ -n "${REPLAY_TRACES:-}" ]; then')]
-        self.assertIn("map_diff.py compare", block)
-        self.assertIn("REPLAY_TIMES=1", block)
-        self.assertLess(block.index("export ECR_REAL_ADB"), block.index("crawl.py"))   # the shim needs the real adb
-        self.assertNotIn("claude", block)
-
 
 if __name__ == "__main__":
     unittest.main()

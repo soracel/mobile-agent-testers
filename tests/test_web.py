@@ -6,7 +6,6 @@ import http.server
 import importlib.util
 import json
 import os
-import re
 import shutil
 import socket
 import subprocess
@@ -209,6 +208,7 @@ class RunAgentToolScope(unittest.TestCase):
                 DEVICE="iPhone 15",
                 LOCALE="en-US",
                 LLM_BASE_URL="",
+                AGENT_TOOLS="",
             )
             proc = subprocess.run(
                 ["bash", "scripts/web/run_agent.sh"],
@@ -220,18 +220,14 @@ class RunAgentToolScope(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             argv = args_file.read_text(encoding="utf-8").splitlines()
+            self.assertCountEqual(argv[argv.index("--tools") + 1].split(","), ["Bash", "Read", "Write", "Edit"])
+            self.assertEqual(argv[argv.index("--max-turns") + 1], "400")
             allowed = argv[argv.index("--allowedTools") + 1].split(",")
             self.assertNotIn("Read", allowed)
             self.assertNotIn("Read(./**)", allowed)
             read_rules = [rule for rule in allowed if rule.startswith("Read(")]
-            self.assertEqual(read_rules, EXPECTED_READ_RULES)
+            self.assertCountEqual(read_rules, EXPECTED_READ_RULES)
             self.assertIn("Edit(./results/**)", allowed)
-
-    def test_all_platforms_share_the_same_read_rules(self):
-        for rel in ("scripts/android/run_agent.sh", "scripts/ios/run_agent.sh", "scripts/web/run_agent.sh"):
-            text = (ROOT / rel).read_text(encoding="utf-8")
-            rules = re.findall(r"Read\([^)]*\)", text)
-            self.assertEqual(rules, EXPECTED_READ_RULES, rel)
 
 
 PAGES = {

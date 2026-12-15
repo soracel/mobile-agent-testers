@@ -34,6 +34,11 @@ def new_key(path):
 
 @unittest.skipUnless(shutil.which("openssl") and shutil.which("bash"), "needs openssl and bash")
 class ResultsPipeline(unittest.TestCase):
+    tmp: Path
+    runner: Path
+    key: Path
+    encrypt: subprocess.CompletedProcess
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
@@ -43,6 +48,8 @@ class ResultsPipeline(unittest.TestCase):
         (cls.runner / "results" / "noah").mkdir(parents=True)
         run(["openssl", "pkey", "-in", str(cls.key), "-pubout", "-out", str(cls.runner / "results_public.pem")])
         (cls.runner / "results/noah/report.md").write_text(REPORT, encoding="utf-8")
+        (cls.runner / "results/agent-output.json").write_text(json.dumps(
+            {"type": "result", "subtype": "success", "num_turns": 12, "result": REPORT}))
         (cls.runner / "results/noah/findings.json").write_text(json.dumps(
             {"score": 6, "issues": [{"title": "Device name cut", "severity": "minor", "screen": "Settings"}]}))
         cls.encrypt = run(["bash", str(ROOT / "scripts/encrypt_results.sh"), "noah"], cwd=cls.runner)
@@ -71,6 +78,8 @@ class ResultsPipeline(unittest.TestCase):
         res = subprocess.run(["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
                              cwd=self.tmp, env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("noah: finished (12 turns)", res.stdout)
+        self.assertNotIn("Secret C", res.stdout + res.stderr)
         self.assertEqual((out / "noah/results/noah/report.md").read_text(encoding="utf-8"), REPORT)
         self.assertIn("| minor | Device name cut | 1 (noah) | Settings |",
                       (out / "SUMMARY.md").read_text(encoding="utf-8"))
