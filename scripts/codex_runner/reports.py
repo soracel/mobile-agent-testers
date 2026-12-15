@@ -1,6 +1,7 @@
 """Standard exploration findings and evidence references."""
 import json
 import re
+import zlib
 
 
 def record(**properties):
@@ -48,13 +49,24 @@ def check_evidence(result):
 def has_capture(folder, number):
     if not re.fullmatch(r"[0-9]{2,}", number):
         return False
-    # Collection also runs without Pillow. Check the PNG header and final chunk
-    # so a placeholder or truncated capture cannot stand in for the screenshot.
-    with (folder / f"{number}.png").open("rb") as image:
-        if image.read(16) != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+    # Collection runs without Pillow. Verify PNG chunks without decompressing
+    # image data from the downloaded archive.
+    image = memoryview((folder / f"{number}.png").read_bytes())
+    if image[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+        return False
+    pos, has_pixels = 8, False
+    while pos + 12 <= len(image):
+        size = int.from_bytes(image[pos:pos + 4], "big")
+        kind = image[pos + 4:pos + 8]
+        end = pos + 8 + size
+        if end + 4 > len(image) or zlib.crc32(image[pos + 4:end]) != int.from_bytes(image[end:end + 4], "big"):
             return False
-        image.seek(-12, 2)
-        return image.read() == b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+        if kind == b"IDAT" and size:
+            has_pixels = True
+        if kind == b"IEND":
+            return has_pixels and size == 0 and end + 4 == len(image)
+        pos = end + 4
+    return False
 
 
 def read_findings(folder):
@@ -62,7 +74,7 @@ def read_findings(folder):
     try:
         report = (folder / "report.md").read_text(encoding="utf-8")
         data = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
-        narrative = LINK.sub("", report).strip()
+        narrative = re.sub(r"^- Issue [0-9]+ —[ \t]*$", "", LINK.sub("", report), flags=re.M).strip()
         if not narrative or not isinstance(data, dict):
             return None
         fields = dict(issues=issues(SCREENS))
@@ -72,6 +84,10 @@ def read_findings(folder):
             fields.update(reproduced=dict(type="string", enum=["yes", "no", "unclear"]), note=TEXT, evidence=SCREENS)
         if not valid(data, record(**fields)):
             return None
+        if "reproduced" in data:
+            verdict = re.match(r"Reproduced:\s*(yes|no|unclear)\b", narrative, re.I)
+            if not verdict or verdict[1].lower() != data["reproduced"]:
+                return None
         check_evidence(dict(report=narrative, findings=data))
         captures = set(LINK.findall(report))
         if not data.get("evidence", captures):

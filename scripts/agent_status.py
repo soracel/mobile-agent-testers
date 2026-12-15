@@ -92,6 +92,8 @@ class CodexResult(NamedTuple):
 
 def collected_codex(root, record):
     if not isinstance(record, dict) or record.get("agent") != "codex":
+        if isinstance(record, dict) and (record.get("type") == "result" or "subtype" in record):
+            return None
         # A lost status file must not send a Codex transcript through the Claude reader.
         if (root / "agent-events.jsonl").is_file():
             return CodexResult(root.parent.name, None, ("incomplete", {}))
@@ -108,15 +110,20 @@ def collected_codex(root, record):
     return CodexResult(persona, findings, (status, details))
 
 
-def classify(output_path, errors_path):
-    """Return the outcome and counters in the units reported by this agent CLI."""
-    raw = read(output_path).strip()
+def parse_output(raw):
     try:
         data = json.loads(raw) if raw else None
     except ValueError:
-        data = None
+        return None
     if isinstance(data, list):   # some versions print every message: the result comes last
-        data = next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
+        return next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
+    return data
+
+
+def classify(output_path, errors_path):
+    """Return the outcome and counters in the units reported by this agent CLI."""
+    raw = read(output_path).strip()
+    data = parse_output(raw)
     details = {}
     root = Path(output_path).parent
     if root.name == "results":

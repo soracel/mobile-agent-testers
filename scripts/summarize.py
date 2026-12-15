@@ -65,7 +65,8 @@ def read_object(path):
 def persona_runs(run_dir):
     """Include incomplete Codex runs even if the runner never wrote findings."""
     for root in sorted(Path(run_dir).glob("*/results")):
-        result = agent_status.collected_codex(root, read_object(root / "agent-output.json"))
+        record = agent_status.parse_output(agent_status.read(root / "agent-output.json"))
+        result = agent_status.collected_codex(root, record)
         if result:
             yield result
         else:
