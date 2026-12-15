@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from agent_permissions import BUILTIN_TOOLS, READ_RULES  # noqa: E402
 
 DEVICE = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$RUNNER_TEMP/device.log"
@@ -124,14 +126,13 @@ class MobileAgent(unittest.TestCase):
         args = call["args"]
         self.assertEqual(args["max_turns"], str(turns))
         self.assertEqual(args["output_format"], "json")
-        self.assertCountEqual(args["tools"].split(","), ["Bash", "Read", "Write", "Edit"])
+        self.assertCountEqual(args["tools"].split(","), BUILTIN_TOOLS)
         self.assertEqual(call["env"]["FORCE_PROMPT_CACHING_5M"], "1")
         gesture = "adb" if platform == "android" else "bash scripts/ios/gesture.sh"
         self.assertCountEqual(args["allowedTools"].split(","), [
             f"Bash({gesture}:*)", f"Bash(python3 scripts/{platform}/screen.py:*)",
             f"Bash(python3 scripts/{platform}/type.py:*)", "Bash(sleep:*)", "Bash(ls:*)", "Bash(mkdir:*)",
-            "Read(AGENT_BRIEF.md)", "Read(briefs/**)", "Read(personas.json)", "Read(bug_report.md)",
-            "Read(results/**)", "Write(./results/**)", "Edit(./results/**)",
+            *READ_RULES, "Write(./results/**)", "Edit(./results/**)",
         ])
 
     def check_results(self, persona):

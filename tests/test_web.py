@@ -20,6 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "web"))
+sys.path.insert(0, str(ROOT / "tests"))
+from agent_permissions import BUILTIN_TOOLS, READ_RULES  # noqa: E402
 import browser  # noqa: E402
 import screen  # noqa: E402
 
@@ -150,15 +152,6 @@ class Gestures(unittest.TestCase):
             browser.numbers(["10", "x"])
 
 
-EXPECTED_READ_RULES = [
-    "Read(AGENT_BRIEF.md)",
-    "Read(briefs/**)",
-    "Read(personas.json)",
-    "Read(bug_report.md)",
-    "Read(results/**)",
-]
-
-
 class RunAgentToolScope(unittest.TestCase):
     def test_web_agent_scopes_read_tools_to_brief_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -220,13 +213,13 @@ class RunAgentToolScope(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             argv = args_file.read_text(encoding="utf-8").splitlines()
-            self.assertCountEqual(argv[argv.index("--tools") + 1].split(","), ["Bash", "Read", "Write", "Edit"])
+            self.assertCountEqual(argv[argv.index("--tools") + 1].split(","), BUILTIN_TOOLS)
             self.assertEqual(argv[argv.index("--max-turns") + 1], "400")
             allowed = argv[argv.index("--allowedTools") + 1].split(",")
             self.assertNotIn("Read", allowed)
             self.assertNotIn("Read(./**)", allowed)
             read_rules = [rule for rule in allowed if rule.startswith("Read(")]
-            self.assertCountEqual(read_rules, EXPECTED_READ_RULES)
+            self.assertCountEqual(read_rules, READ_RULES)
             self.assertIn("Edit(./results/**)", allowed)
 
 
