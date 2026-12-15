@@ -131,7 +131,7 @@ def ios(tree, wpt, hpt):
         if box and kind in ACTIVE and n.get("enabled", True) is not False:
             x1, y1, x2, y2 = box
             cx, cy = round((x1 + x2) / 2), round((y1 + y2) / 2)
-            on_screen = 0 <= cx <= wpt and 0 <= cy <= hpt
+            on_screen = 0 <= cx < wpt and 0 <= cy < hpt
             if on_screen and (cx, cy, kind) not in seen:
                 seen.add((cx, cy, kind))
                 name = _ios_name(n)
