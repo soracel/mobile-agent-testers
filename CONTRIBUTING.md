@@ -14,7 +14,13 @@ The README exists in seven languages (translations in [i18n/](i18n/)). Change th
 
 ## Ideas, and where each one starts
 
-### Other agent CLIs (OpenCode, Codex CLI, Gemini CLI, Goose...)
+### Android exploration with Codex
+
+[Run the offline Android tests](tests/test_codex_android.py) with `python3 -m unittest discover -s tests -p test_codex_android.py -v`. They use a loopback socket, a stand-in model and CLI, and the same device server as a persona run. The [live fixture](docs/codex-proof.md) checks the pinned CLI separately.
+
+For the Android entry point, set `MODEL=codex:<model-id>` or pass the planned `AGENT=codex` and unprefixed `MODEL`. Use a bundled model, `BRIEF=AGENT_BRIEF.md`, a disposable emulator selected by `ANDROID_SERIAL`, and the usual Android setup variables. This path uses `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. Hosted dispatch remains disabled pending [#9](https://github.com/soracel/mobile-agent-testers/issues/9).
+
+### Other agent CLIs (OpenCode, Gemini CLI, Goose...)
 
 [scripts/mobile_agent.sh](scripts/mobile_agent.sh) launches Claude Code for both mobile platforms. The [iOS](scripts/ios/run_agent.sh) and [Android](scripts/android/run_agent.sh) runners supply the prompt and device commands. The mission comes from [AGENT_BRIEF.md](AGENT_BRIEF.md) or a file in [briefs/](briefs/).
 

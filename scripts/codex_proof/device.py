@@ -1,7 +1,5 @@
 """Single-device stdio MCP fixture. The model never selects a path or a device."""
 import base64
-import json
-import os
 from pathlib import Path
 import re
 import struct
@@ -52,39 +50,26 @@ def observation(text, digits):
                          "data": base64.b64encode(png(digits)).decode("ascii")}]}
 
 
-def serve():
-    # Launched via env -i. Allow only startup metadata from Python and macOS.
-    if os.environ.keys() - {"LC_CTYPE", "__CF_USER_TEXT_ENCODING", "SDKROOT", "CPATH", "LIBRARY_PATH", "MANPATH"}:
-        sys.exit(1)
+def start():
     code, receipt = Path(sys.argv[1]).read_text().split()
     next_tool = "screen"
-    for line in sys.stdin:
-        request = json.loads(line)
-        if "id" not in request:
-            continue
-        method, params = request["method"], request.get("params", {})
-        name = params.get("name")
-        args = params.get("arguments", {})
-        if method == "initialize":
-            result = dict(protocolVersion=params["protocolVersion"], capabilities={"tools": {}},
-                          serverInfo={"name": "device", "version": "1"})
-        elif method == "tools/list":
-            result = {"tools": TOOLS}
-        elif method == "tools/call" and name == next_tool == "screen" and args == {}:
+
+    def call(name, args):
+        nonlocal next_tool
+        if name == next_tool == "screen" and args == {}:
             next_tool = "submit"
-            result = observation(ELEMENTS[0], code)
-        elif (method == "tools/call" and name == next_tool == "submit"
-              and isinstance(args, dict) and set(args) == {"code"}
-              and isinstance(args["code"], str) and re.fullmatch("[0-9]{4}", args["code"])):
+            return observation(ELEMENTS[0], code)
+        if (name == next_tool == "submit" and isinstance(args, dict) and set(args) == {"code"}
+                and isinstance(args["code"], str) and re.fullmatch("[0-9]{4}", args["code"])):
             next_tool = ""
             if args["code"] == code:
-                result = observation(ELEMENTS[1], receipt)
-            else:
-                result = {"isError": True, "content": [{"type": "text", "text": "Incorrect code"}]}
-        else:
-            result = {"isError": True, "content": [{"type": "text", "text": "Denied"}]}
-        print(json.dumps(dict(jsonrpc="2.0", id=request["id"], result=result)), flush=True)
+                return observation(ELEMENTS[1], receipt)
+            return {"isError": True, "content": [{"type": "text", "text": "Incorrect code"}]}
+        return {"isError": True, "content": [{"type": "text", "text": "Denied"}]}
+    return call
 
 
 if __name__ == "__main__":
-    serve()
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from codex_runner.mcp import serve
+    serve(TOOLS, start)

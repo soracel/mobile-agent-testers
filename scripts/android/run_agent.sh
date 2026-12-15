@@ -1,10 +1,41 @@
 #!/usr/bin/env bash
 # Runs inside android-emulator-runner once the emulator is up: checks that
 # blocked hosts are unreachable, applies the persona's phone settings,
-# installs the app and hands the emulator to Claude Code. The agent's output
+# installs the app and hands the emulator to the selected agent. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
-adb wait-for-device
+# The workflow passes the planned agent and model separately. Direct callers
+# can also supply the model input as written, e.g. MODEL=codex:gpt-5.5.
+if [ "${MAP:-none}" = none ] && [ -z "${REPLAY_TRACES:-}" ]; then
+  case "${MODEL:-}" in
+    codex|codex:*) AGENT=codex; export MODEL="${MODEL#codex:}" ;;
+  esac
+fi
+if [ "${AGENT:-}" = codex ]; then
+  umask 077
+  unset MISSION_KEY
+  MISSION_KEY=${OPENAI_API_KEY:-}
+  unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN LLM_API_KEY
+  if [ "${MAP:-none}" != none ] || [ -n "${REPLAY_TRACES:-}${LLM_BASE_URL:-}" ] || [[ ! "$PERSONA" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+    echo "::error::Codex requires an Android exploration without a provider override"; exit 1
+  fi
+  # Keep all setup and device diagnostics private. Only the runner reports
+  # status on the original stdout. Pin adb (including the shim) before setup.
+  mkdir -p results || exit 1
+  exec 3>&1 >results/device.log 2>&1
+  ANDROID_SERIAL=${ANDROID_SERIAL:-$(adb get-serialno)}
+  if [[ ! "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]; then
+    echo "::error::Set ANDROID_SERIAL to the assigned Android emulator" >&3; exit 1
+  fi
+  export ANDROID_SERIAL
+  trap 'echo "::error::Android setup failed. Check device diagnostics." >&3' EXIT
+fi
+# Claude's existing setup is best effort. Codex must not report on stale settings
+# or a previously installed APK when a setup command failed.
+setup_failed() {
+  if [ "${AGENT:-}" = codex ]; then exit 1; fi
+}
+adb wait-for-device || setup_failed
 mkdir -p "results/$PERSONA"
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
 for h in $BLOCK_HOSTS; do
@@ -16,6 +47,7 @@ if [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != "$LOCALE" ]; then
   adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
   adb shell "setprop persist.sys.locale $LOCALE; setprop ctl.restart zygote"; sleep 10; adb wait-for-device
   for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+  if [ "${AGENT:-}" = codex ] && [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != "$LOCALE" ]; then exit 1; fi
 fi
 # 3. App + persona settings. The package inside the APK wins over app_id
 # (which may be the iOS bundle id)
@@ -28,15 +60,23 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-adb install -r -g app.apk || adb install -r app.apk
-adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
-[ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
+adb install -r -g app.apk || adb install -r app.apk || setup_failed
+adb shell settings put system font_scale "${FONT_SCALE:-1.0}" || setup_failed
+if [ "${THEME:-light}" = dark ]; then
+  adb shell cmd uimode night yes || setup_failed
+elif [ "${AGENT:-}" = codex ]; then
+  adb shell cmd uimode night no || setup_failed
+fi
 # High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
 # Color blindness simulation is applied directly to screenshots in scripts/android/screen.py, since SurfaceFlinger's
 # display daltonizer does not affect `adb exec-out screencap`.
 A11Y=""
 if [ "${INCREASE_CONTRAST:-false}" = true ]; then
-  adb shell settings put secure high_text_contrast_enabled 1 && A11Y="$A11Y, high contrast text on"
+  if adb shell settings put secure high_text_contrast_enabled 1; then
+    A11Y="$A11Y, high contrast text on"
+  else
+    setup_failed
+  fi
 fi
 if [ -n "${COLOR_FILTER:-}" ]; then
   export COLOR_FILTER
@@ -56,13 +96,17 @@ if [ -n "${NETWORK:-}" ]; then
     else
       adb emu network speed full >/dev/null 2>&1 || true
       adb emu network delay none >/dev/null 2>&1 || true
+      setup_failed
       echo "Could not set $NETWORK network: persona runs without it"
     fi
   fi
 fi
-adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
-adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1 || setup_failed   # longitude first
+adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || setup_failed
 adb logcat -c; sleep 5
+if [ "${AGENT:-}" = codex ]; then
+  adb shell dumpsys window | grep -F 'mCurrentFocus=Window{' | grep -F " $APP_ID/" >/dev/null || exit 1
+fi
 # map=changes: what changed since the kept map of this app, with no model. The robot maps the app
 # (scripts/android/crawl.py), scripts/map_diff.py compares it with traces/<app>/map.json, then the
 # kept traces of replay_traces, if any, replay once each below: a trace that still passes went
@@ -162,6 +206,7 @@ case "${MAP:-none}" in
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
+    if [ "${AGENT:-}" = codex ]; then trap - EXIT; fi
     PATH="$PWD/scripts/android/shim:$PATH" run_mobile_agent \
       "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
       "$DEVICE_TOOLS"
@@ -183,3 +228,4 @@ if [ "${REPLAY_PATH:-false}" = true ]; then
   done
 fi
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"
+if [ "${AGENT:-}" = codex ] && [ "$CODE" != 0 ]; then exit 1; fi
