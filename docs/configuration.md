@@ -2,6 +2,48 @@
 
 English · [简体中文](../i18n/zh-CN/docs/configuration.md) · [日本語](../i18n/ja/docs/configuration.md) · [Español](../i18n/es/docs/configuration.md) · [Português](../i18n/pt-BR/docs/configuration.md) · [Tiếng Việt](../i18n/vi/docs/configuration.md) · [Türkçe](../i18n/tr/docs/configuration.md) · [Deutsch](../i18n/de/docs/configuration.md) · [हिन्दी](../i18n/hi/docs/configuration.md) · [한국어](../i18n/ko/docs/configuration.md) · [العربية](../i18n/ar/docs/configuration.md) · [Русский](../i18n/ru/docs/configuration.md) · [Bahasa Indonesia](../i18n/id/docs/configuration.md) · [Italiano](../i18n/it/docs/configuration.md)
 
+## Codex in GitHub Actions
+
+You can configure credentials now. The current workflow cannot run Codex
+missions yet.
+
+**New repository.** In your testers checkout, sign in with `gh auth login`.
+Run `./setup.sh` in Bash or `.\setup.ps1` in PowerShell. Check the repository
+name, choose **3** and paste an [OpenAI API key](https://platform.openai.com/api-keys)
+at the hidden prompt. Setup saves it as the Actions secret `OPENAI_API_KEY`
+and skips the credential prompt if a supported secret already exists. It
+also sets up `ARTIFACT_PASSPHRASE` and commits the public results key.
+
+**Configured fork.** Keep your results key, passphrase and any Claude secrets.
+Skip setup and run this command in either shell, replacing `OWNER/REPO` with
+your testers fork. Paste the API key only when GitHub CLI prompts you.
+
+```bash
+gh secret set OPENAI_API_KEY -R OWNER/REPO
+```
+
+**Model selection.** On a workflow with Codex support, replace `<model-id>`
+with an explicit image-capable OpenAI model ID available to your API project.
+
+```bash
+gh workflow run agent-testers.yml -R OWNER/REPO -f 'model=codex:<model-id>'
+```
+
+Use the same `codex:<model-id>` value in the Actions **model** field. Bare
+`codex` is incomplete. Leave `llm_base_url` empty and choose Android or iOS
+personas for exploration, improvement, reproduction or a compatible custom
+brief. Web personas, assisted mapping and replay repair do not support Codex.
+
+Your OpenAI API account pays for usage separately from ChatGPT. Keep personal
+ChatGPT login files off GitHub. The selected model receives screenshots,
+visible text, persona and device details, the brief and any bug report.
+Use test data and review [privacy and result storage](../PRIVACY.md).
+
+## Workflow inputs
+
+Omitting `model` selects Claude Code with `sonnet`, even when an OpenAI key
+is configured. This example uses the Claude default.
+
 ```bash
 gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
   -f android_personas=anna,malik -f ios_personas=clara,jonas
@@ -15,7 +57,7 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 | `brief` | Agent instructions: [AGENT_BRIEF.md](../AGENT_BRIEF.md) to explore, [briefs/improve.md](../briefs/improve.md) for an improvement report, [briefs/map.md](../briefs/map.md) to find every screen for the [dashboard](dashboard.md) map, or your own for one feature |
 | `bug_report` | A bug to reproduce instead of exploring: an issue (`owner/repo#123` or its URL) or the steps as text. Each agent follows it on its own device ([briefs/reproduce.md](../briefs/reproduce.md)) |
 | `web_personas`, `web_url` | Ids of web personas (`tom`, `amelie`, `lena`, `arjun`), `all`, or `none` (default), and the address of the site to test. The other platforms keep their defaults, so set `android_personas=none` and `ios_personas=none` for a web-only run. |
-| `model`, `llm_base_url` | `sonnet` by default, `haiku` to spend less, or any Anthropic-compatible API with its key in an `LLM_API_KEY` secret ([docs/cheaper-models.md](cheaper-models.md)) |
+| `model`, `llm_base_url` | Claude Code defaults to `sonnet`. Use `haiku` to spend less, or set `llm_base_url` and `LLM_API_KEY` for an [Anthropic-compatible API](cheaper-models.md). For [Codex](#codex-in-github-actions), use `codex:<model-id>` and leave `llm_base_url` empty. |
 | `framework` | `auto` (default) or force one of the frameworks below |
 | `android_build` + `apk_path`, `ios_build` + `ios_app_path` | Your own build command, or a download of a prebuilt app (paths relative to `app_dir`) |
 | `build_args` | Extra arguments for the automatic build of both platforms, like `--dart-define=API_URL=https://staging.example.com` for Flutter (Gradle and xcodebuild arguments for the others). Keys go in a `BUILD_ARGS` secret: run inputs are public on a public repo. The app's own build code can read that secret too, so use a short-lived or staging key, never a long-lived one |

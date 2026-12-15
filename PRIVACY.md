@@ -1,15 +1,32 @@
 # Privacy
 
-mobile-agent-testers collects no data. There is no server, no analytics and no
-account.
+mobile-agent-testers has no server, analytics or account of its own. GitHub
+hosts your workflow, and the model provider processes data during a persona run.
+
+## What the model receives
+
+The tester sends the selected model screenshots, visible text and accessibility
+labels, the persona, device details, the brief and any bug report. Screenshots
+can include what you type. Use test accounts and synthetic data. Artifact
+encryption protects saved results after the model has seen the screen.
+
+- Claude Code uses your Claude subscription or Anthropic API key. If you
+  configure an Anthropic-compatible endpoint, that provider receives the data.
+- On a Codex-enabled workflow, OpenAI receives the data and bills usage to
+  the API account associated with the `OPENAI_API_KEY` repository secret.
+  [API billing is separate from ChatGPT](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+  Never upload your personal ChatGPT login cache or paste credentials into
+  workflow inputs, briefs or bug reports.
+
+## Results and local tools
 
 - The plugin is one skill: instructions that Claude Code follows on your
   machine.
-- The workflow runs in your own GitHub repository, on GitHub Actions, and calls
-  the Claude API with your own credentials, under GitHub's and Anthropic's
-  terms.
-- Test results (reports, screenshots, logs, app builds) are encrypted with your
-  public key before upload. Only you hold the private key.
+- The workflow encrypts reports, screenshots, logs and app builds before
+  uploading them as GitHub Actions artifacts. Setup commits only the public
+  results key. Keep the private key in `~/.mobile-agent-testers/` safe.
+  `scripts/collect.sh` decrypts reports and screenshots into `runs/<run-id>/`
+  on your machine. Keep these plaintext files private.
 - Analytics hosts listed in `block_hosts` are blocked inside the test phones.
 - On your machine, `collect.sh` calls no model by default. Only with
   `SUMMARY_GROUPING=1` does it send the report titles, screens and severities

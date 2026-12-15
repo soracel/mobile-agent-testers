@@ -37,7 +37,9 @@ Ask where the testers should live and whether the repo can be public (see the
 rules above), point them to that section, and wait until they say the repo
 exists and its `setup.sh` (or `setup.ps1` on Windows) has finished. That
 script creates the results key pair, configures the repo, pushes the public
-key and asks them directly, in that terminal, for the Claude sign-in it needs.
+key and prompts them in that terminal for a Claude credential or an OpenAI
+API key. For a configured fork, they can add Codex without replacing the
+results key by running `gh secret set OPENAI_API_KEY -R OWNER/REPO` themselves.
 Then work in their clone of the testers repo.
 
 Credentials rule: you never read, print, store or ask for any credential or
@@ -45,9 +47,14 @@ private key. Never open files under `~/.mobile-agent-testers/`. If the user
 pastes a credential into the chat, do not reuse it: tell them to revoke it and to
 type the new one into the terminal prompt.
 
-Once it is set up, offer the demo first (`gh workflow run agent-testers.yml`): it tests the
-bundled Tiny Todo app, which has 11 deliberate bugs listed in
-`demo-app/BUGS.md`, so the user can see what the agents catch.
+Offer the bundled Tiny Todo demo first (11 deliberate bugs in `demo-app/BUGS.md`).
+The commands below default to Claude Code and require a Claude credential.
+For Codex, check that the workflow supports Codex missions before dispatching
+and add `-f 'model=codex:<model-id>'` with the user's explicit model ID to
+every run. Explain that OpenAI receives screenshots and text and bills the API
+account separately from ChatGPT. Never fall back to the Claude demo.
+
+With Claude configured, the demo command is `gh workflow run agent-testers.yml`.
 
 ## 3. Point it at the user's app
 

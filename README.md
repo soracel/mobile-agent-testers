@@ -30,28 +30,45 @@
 <p align="center"><a href="assets/launch-video.mp4"><img src="assets/launch-video.gif" alt="Launch video, 26 seconds. First, real screen recordings of 20 AI testers using LocalSend at the same time: 10 Android emulators and 10 iOS Simulators in 14 languages, each phone showing how many issues it reported, 103 in all. Then the dashboard's map of the demo app: every screen, one colored lane per tester, a bug turned into a test, and a path replayed with no model. Opens the video with sound." width="100%"></a><br>
 <sub>The phones are real screen recordings of the LocalSend run; the map is the dashboard on the <a href="demo-app/">demo app</a>. <a href="assets/launch-video.mp4">Video with sound (MP4)</a> · <a href="assets/localsend-20.mp4">The 20 phones, full recording</a> · <a href="docs/runs/localsend-20.md">The run, device by device</a></sub></p>
 
-No test scripts to write. Each tester is a Claude Code agent with its own iOS
+No test scripts to write. By default, each tester uses Claude Code with its own iOS
 Simulator or Android emulator on GitHub Actions. It plays a persona (iPhone SE
 in Swedish at the largest text size, Pixel 7 at 200%, iPad in German, Arabic
 right to left...), uses your app like a new user (or runs through the feature you
 point it at) and writes a bug report with screenshots. Flutter, React Native, Expo, native Kotlin and Swift, Kotlin
 Multiplatform, Capacitor and .NET MAUI.
 
-GitHub's runners are free for public repos. You only pay for the model, with your
-Claude subscription or API key: about $0.15 to $0.55 per phone in [these runs](docs/runs/).
+GitHub's runners are free for public repos. Claude usage counts against your
+subscription or API account (about $0.15 to $0.55 per phone in [these runs](docs/runs/)).
+Codex in GitHub Actions uses [OpenAI API billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform), separate from ChatGPT.
 
 ## Quick start
 
+For Codex, use a checkout that includes the OpenAI option in both setup
+scripts. For an existing fork, skip to the secret command below.
+
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # key pair + secrets + Claude token (Windows: .\setup.ps1)
-gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
-bash scripts/collect.sh <run id>      # decrypts reports, writes runs/<id>/SUMMARY.md
+cd my-testers
+./setup.sh                            # Windows PowerShell users run .\setup.ps1
 ```
 
-Then on your own app:
+Setup creates the results key pair and stores the repository secrets. Check
+the repository name before pasting a credential at the hidden prompt.
+
+- **Codex** — Choose **3** for an OpenAI API key. No Claude account is required.
+  On an already configured fork, run `gh secret set OPENAI_API_KEY -R OWNER/REPO`
+  and paste the key when prompted. This keeps your results key intact.
+  **Codex missions aren't available yet.** Once your workflow
+  supports Codex missions, pass `-f 'model=codex:<model-id>'` on every run.
+  [Choose a model and check what it receives](docs/configuration.md#codex-in-github-actions).
+- **Claude Code** — Choose **1** for a subscription token or **2** for an Anthropic
+  API key. The following commands use Claude Code by default.
 
 ```bash
+gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
+bash scripts/collect.sh RUN_ID         # decrypts reports, writes runs/<id>/SUMMARY.md
+
+# Then test your own app
 gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
   -f android_personas=anna,malik -f ios_personas=clara,jonas
 ```
