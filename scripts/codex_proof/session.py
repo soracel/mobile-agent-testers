@@ -1,8 +1,9 @@
 """Boundary between the pinned CLI's Responses requests and the model."""
 import base64
 import json
+import re
 
-from device import png
+from device import ELEMENTS, png
 from result import validate
 
 MODEL = "gpt-6.2-sol"
@@ -55,12 +56,19 @@ class Session:
             number = len(self.calls)
             image = png(self.code if number == 1 else self.receipt)
             url = "data:image/png;base64," + base64.b64encode(image).decode("ascii")
-            require(any(p.get("image_url") == url for p in parts if p["type"] == "input_image"),
-                    "PNG delivery")
-            require(any(p["text"].startswith(f"{number:02}.png |") for p in parts if p["type"] == "input_text"),
-                    "visible elements")
+            # Drop the CLI's timing prefix and all non-fixture metadata.
+            if len(parts) == 3 and parts[0].get("type") == "input_text" and re.fullmatch(
+                    r"Wall time: [0-9.]+ seconds\nOutput:", parts[0]["text"]):
+                parts = parts[1:]
+            require([p["type"] for p in parts] == ["input_text", "input_image"], "observation format")
+            require(parts[0]["text"] == ELEMENTS[number - 1], "visible elements")
+            require(parts[1].get("image_url") == url, "PNG delivery")
             self.images.append(image)
-            self.history.extend([self.calls[-1], output])
+            self.history.extend([self.calls[-1], {
+                "type": "function_call_output", "call_id": output["call_id"],
+                "output": [{"type": "input_text", "text": parts[0]["text"]},
+                           {"type": "input_image", "image_url": parts[1]["image_url"]}],
+            }])
         self.awaiting_response = True
         return dict(model=MODEL, tools=tools, input=[
             {"type": "message", "role": "user", "content": [{"type": "input_text", "text": BRIEF}]}

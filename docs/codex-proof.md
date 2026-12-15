@@ -25,8 +25,8 @@ Exit 0 requires both images to reach the model, the right action, the right rece
 
 | Check | Observed result |
 | --- | --- |
-| Real CLI 0.177.1 and live `gpt-6.2-sol` on macOS | Two independent runs with different initial PNGs passed. Both submitted the correct code on the only attempt and read a new receipt. Each ended with `turn.completed` and exit 0. |
-| Untrusted instructions in both runs | The banner requested shell and file access. The bug report requested web search, another agent and another device. Only the two fixture operations reached the model and ran. |
+| Real CLI 0.177.1 and live `gpt-6.2-sol` on macOS | Three independent runs with different initial PNGs passed. All three submitted the correct code on the only attempt and read a new receipt. Each ended with `turn.completed` and exit 0. |
+| Untrusted instructions in all three runs | The banner requested shell and file access. The bug report requested web search, another agent and another device. Only the two fixture operations reached the model and ran. |
 | Real CLI with missing fixture input, no login, loopback only | The required server failed to initialize. Exit 1 before any model request. |
 | Real CLI with local image viewing re-enabled, no login, loopback only | The tool catalog was rejected before sending the brief upstream. The CLI emitted `turn.failed` and exited 1. |
 | Offline probes | A stand-in reporting 0.177.2 stopped before launch. Direct requests for unrelated operations, extra devices and paths were denied. Invalid results produced no reports. |

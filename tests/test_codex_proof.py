@@ -13,6 +13,7 @@ from session import MODEL, Session  # noqa: E402
 
 
 FIXTURES = Path(__file__).parent / "fixtures/codex"
+SCREEN = dict(type="function_call", namespace="mcp__device", name="screen", arguments="{}", call_id="a")
 TOOLS = [{"type": "namespace", "name": "mcp__device", "tools": [
     {"type": "function", "name": "screen"}, {"type": "function", "name": "submit"}]}]
 
@@ -114,13 +115,12 @@ class PersonaRun(unittest.TestCase):
                 session.request(dict(request, tools=bad))
         request["tools"] = TOOLS + [{"type": "function", "name": "read_mcp_resource"}]
         self.assertEqual(session.request(request)["tools"], TOOLS)
-        call = dict(type="function_call", namespace="mcp__device", name="screen", arguments="{}", call_id="a")
-        for bad_call in [dict(call, name="exec_command"), dict(call, namespace="mcp__other"),
-                         dict(call, arguments='{"path":"file"}'), dict(call, name="read_mcp_resource"),
-                         dict(call, arguments='{"device":"another"}'), {"type": "web_search_call"}]:
+        for bad_call in [dict(SCREEN, name="exec_command"), dict(SCREEN, namespace="mcp__other"),
+                         dict(SCREEN, arguments='{"path":"file"}'), dict(SCREEN, name="read_mcp_resource"),
+                         dict(SCREEN, arguments='{"device":"another"}'), {"type": "web_search_call"}]:
             with self.assertRaises(ValueError):
                 session.accept([bad_call])
-        session.accept([call])
+        session.accept([SCREEN])
         with self.assertRaises(ValueError):
             session.request(request)  # no screenshot
 
@@ -143,6 +143,7 @@ class PersonaRun(unittest.TestCase):
         issue = dict(title="Problem", severity="minor", screen="Code", screens=["../01"])
         changes: list[dict] = [
             dict(report=" "), dict(report="See [bad](03.png)"), dict(receipt="1234"),
+            dict(report="See [missing][ref]\n\n[ref]: file:///tmp/03.jpg"),
             dict(screens=["01", "03"]), dict(path="../report.md"),
             dict(findings={"score": True, "issues": []}), dict(findings={"score": 11, "issues": []}),
             dict(findings={"score": 8, "issues": [issue]}),
@@ -170,17 +171,30 @@ class PersonaRun(unittest.TestCase):
 
     def test_cannot_skip_an_observation_or_pass_off_a_text_result_as_an_image(self):
         session = Session("0123", "4567")
-        call = dict(type="function_call", namespace="mcp__device", name="screen", arguments="{}", call_id="a")
         request = dict(model=MODEL, input=[], tools=TOOLS)
         session.request(request)
-        session.accept([call])
+        session.accept([SCREEN])
         with self.assertRaises(ValueError):
-            session.accept([dict(call, name="submit", arguments='{"code":"0123"}')])
+            session.accept([dict(SCREEN, name="submit", arguments='{"code":"0123"}')])
         for output in [[{"type": "input_text", "text": "01.png | Code"}],
                        [{"type": "input_text", "text": "01.png | Code"},
                         {"type": "input_image", "image_url": "data:image/png;base64,AAAA"}]]:
             with self.assertRaises(ValueError):
                 session.request(dict(request, input=[dict(type="function_call_output", call_id="a", output=output)]))
+
+    def test_rejects_answer_in_text_or_extra_image(self):
+        _, reply = device(("screen", {}))
+        text, image = reply["result"]["content"]
+        elements = {"type": "input_text", "text": text["text"]}
+        picture = {"type": "input_image", "image_url": "data:image/png;base64," + image["data"]}
+        leak = {"type": "input_text", "text": "01.png | Code 0123"}
+        for output in [[leak, picture], [elements, picture, leak], [elements, picture, picture]]:
+            session = Session("0123", "4567")
+            session.request(dict(model=MODEL, tools=TOOLS, input=[]))
+            session.accept([SCREEN])
+            observation = dict(type="function_call_output", call_id="a", output=output)
+            with self.assertRaises(ValueError):
+                session.request(dict(model=MODEL, tools=TOOLS, input=[observation]))
 
     def test_refuses_a_second_model_request_without_a_device_response(self):
         session = Session("0123", "4567")

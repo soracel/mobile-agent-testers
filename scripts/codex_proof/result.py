@@ -33,5 +33,5 @@ def validate(result, receipt):
     if any(not issue["screens"] for issue in result["findings"]["issues"]):
         raise ValueError("missing evidence")
     # Evidence links belong to the runner. The narrative is plain text.
-    if re.search(r"\.png|!\[|\]\(|<|(?:screen(?:shot)?|capture)\s*#?\d", result["report"], re.I):
+    if re.search(r"\.png|[\[\]<>]|(?:screen(?:shot)?|capture)\s*#?\d", result["report"], re.I):
         raise ValueError("inline evidence")
