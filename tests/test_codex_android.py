@@ -5,13 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import struct
+import subprocess
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_mobile  # noqa: E402
 from codex_mobile import executable  # noqa: E402
-from test_results_pipeline import FAKE_GH, new_key, run  # noqa: E402
 
 ADB = """#!/bin/sh
 echo "$ANDROID_SERIAL $*" >> "$HOME/device.log"
@@ -44,7 +44,36 @@ class AndroidExploration(codex_mobile.Exploration):
     def explore(self, expected_exit=0, **options):
         super().explore(expected_exit, ANDROID_HOME=str(self.work / "sdk"), **options)
         if (self.work / "device.log").exists():
-            self.assertTrue(all(line.startswith("emulator-5572 ") for line in self.commands))
+            serial = "emulator-5554" if options.get("workflow") else "emulator-5572"
+            self.assertTrue(all(line.startswith(serial + " ") for line in self.commands))
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_hosted_boot_uses_the_planned_device_without_model_credentials(self):
+        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+        boot = workflow["boot"]
+        sdk = self.work / "sdk"
+        tool = """#!/bin/sh
+echo "$ANDROID_SERIAL $*" >> "$HOME/boot.log"
+env | grep -E 'KEY|TOKEN|MOBILE_SESSION' >> "$HOME/leaks"
+case "$*" in
+  "shell getprop sys.boot_completed") echo 1 ;;
+esac
+exit 0
+"""
+        for binary in ("cmdline-tools/latest/bin/sdkmanager", "cmdline-tools/latest/bin/avdmanager",
+                       "emulator/emulator", "platform-tools/adb"):
+            executable(sdk / binary, tool)
+        env = dict(PATH=os.defpath, HOME=str(self.work), ANDROID_HOME=str(sdk),
+                   RUNNER_TEMP=str(self.work), GITHUB_PATH=str(self.work / "path"), **boot["env"])
+        proc = subprocess.run(["bash", "-e", "-c", boot["run"]], cwd=self.work, env=env,
+                              text=True, capture_output=True, timeout=10)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual((self.work / "leaks").read_text(), "")
+        log = (self.work / "boot.log").read_text()
+        self.assertIn("system-images;android-30;google_apis;x86_64", log)
+        self.assertIn("emulator-5554 shell getprop sys.boot_completed", log)
+        self.assertIn("-dns-server 127.0.0.1", log)
+        self.assertEqual(workflow["env"]["ANDROID_SERIAL"], "emulator-5554")
 
     def test_unverified_cli_stops_before_the_mission(self):
         executable(self.bin / "codex", """#!/bin/sh
@@ -143,34 +172,19 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
 
     @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
     def test_encrypted_collection_preserves_actions_outcomes_and_partial_diagnostics(self):
-        key = new_key(self.work / "key.pem")
-        run(["openssl", "pkey", "-in", key, "-pubout", "-out", self.work / "results_public.pem"])
-        artifacts = self.work / "artifacts"
-        artifacts.mkdir()
-        job = self.work / "job.md"
+        self.prepare_collection()
         self.calls.append(("type", {"text": "private typed data"}))
         for persona, screens in [("anna", ["01"]), ("malik", ["99"])]:
             self.answer["screens"] = screens
-            self.explore(PERSONA=persona, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(job))
-            encrypted = run(["bash", "scripts/encrypt_results.sh", persona], cwd=self.work)
-            self.assertNotIn("private", encrypted.stdout + encrypted.stderr)
-            upload = artifacts / f"results-{persona}"
-            (self.work / "results.enc").rename(upload)
-            self.assertCountEqual([p.name for p in upload.iterdir()], [f"{persona}.key.bin", f"{persona}.tgz.enc"])
-            for ciphertext in upload.iterdir():
-                self.assertNotIn(b"private", ciphertext.read_bytes())
+            self.explore(PERSONA=persona, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
+            self.upload(persona, ["bash", "scripts/encrypt_results.sh", persona], "results.enc", f"results-{persona}")
             self.results.rename(self.work / f"original-{persona}")
 
-        executable(self.bin / "gh", FAKE_GH)
-        out = self.work / "collected"
-        env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_ARTIFACTS=str(artifacts), HOME=str(self.work))
-        collected = run(["bash", "scripts/collect.sh", "123", key, out], cwd=self.work, env=env)
-        self.assertNotIn("private", collected.stdout + collected.stderr + job.read_text())
-        summary = (out / "SUMMARY.md").read_text()
+        out, log, summary = self.collect()
         for persona, outcome in [("anna", "finished"), ("malik", "incomplete")]:
             line = f"{persona}: {outcome} (1 action, 12 input tokens)"
-            self.assertIn(line, job.read_text())
-            self.assertIn(line, collected.stdout)
+            self.assertIn(line, self.job.read_text())
+            self.assertIn(line, log)
             self.assertIn(line, summary)
             for file in ["agent-output.json", "agent-events.jsonl", "agent-errors.txt", f"{persona}/02.png"]:
                 self.assertEqual((out / persona / "results" / file).read_bytes(),

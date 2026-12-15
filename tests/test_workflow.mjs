@@ -47,7 +47,7 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
   }
   const expand = value => value.replace(/\$\{\{.*?\}\}/g, evaluate)
   const resolve = obj => Object.fromEntries(Object.entries(obj || {}).map(([k, v]) => [k, expand(v)]))
-  const keys = obj => Object.values(obj).filter(v => Object.values(secrets).includes(v))
+  const credentialValues = obj => Object.values(obj).filter(v => v && Object.values(credentials).includes(v))
   const enabled = item => !item.if || evaluate(item.if) === 'true'
   const temp = mkdtempSync(join(tmpdir(), 'plan-'))
   const output = join(temp, 'outputs')
@@ -55,7 +55,7 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
   try {
     for (const step of jobs.plan.steps) {
       if (!step.run || step.name === 'Check setup' || !enabled(step)) continue
-      assert.deepEqual(keys(resolve(step.env)), [])
+      assert.deepEqual(credentialValues(resolve(step.env)), [])
       writeFileSync(output, '')
       const run = spawnSync('bash', ['-e', '-c', step.run], {
         encoding: 'utf8', env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...resolve(step.env) }
@@ -84,8 +84,8 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
     needs[name] = { result: runs ? 'success' : 'skipped' }
     if (runs) started.push(name)
     if (runs && name.startsWith('build-')) {
-      assert.deepEqual(keys(resolve(job.env)), [])
-      for (const step of job.steps) assert.deepEqual(keys(resolve(step.env)), [])
+      assert.deepEqual(credentialValues(resolve(job.env)), [])
+      for (const step of job.steps) assert.deepEqual(credentialValues(resolve(step.env)), [])
     }
   }
   const testers = {}
@@ -94,22 +94,26 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
     const job = jobs[platform]
     env = resolve(job.env)
     for (matrix of JSON.parse(needs.plan.outputs[platform])) {
+      steps.profile = { outputs: { profile: matrix.profile } }
       const active = job.steps.filter(enabled)
       const agent = active.find(step => step.env?.MODEL)
-      const auth = active.find(step => step.id === 'auth')
+      const boot = active.find(step => step.id === 'emulator')
+      if (platform === 'android') {
+        assert.ok(boot && active.indexOf(boot) < active.indexOf(agent), 'boot before the credentialed command')
+      }
       const encrypt = active.find(step => step.name === 'Encrypt results')
       const upload = active.find(step => step.uses?.startsWith('actions/upload-artifact') && step.with.name.startsWith('results-'))
-      assert.deepEqual(keys(env), [])
+      assert.deepEqual(credentialValues(env), [])
       for (const step of active) {
-        if (step !== auth && (platform === 'android' || step !== agent))
-          assert.deepEqual(keys(resolve(step.env)), [], step.name)
+        if (step !== agent)
+          assert.deepEqual(credentialValues(resolve(step.env)), [], step.name)
       }
       testers[matrix.persona] = {
-        auth: auth && { env: resolve(auth.env), run: auth.run },
-        keys: keys(resolve((auth || agent).env)),
+        boot: boot && { env: { ...env, ...resolve(boot.env) }, run: boot.run },
+        keys: credentialValues(resolve(agent.env)),
         encrypt: expand(encrypt.run), artifact: expand(upload.with.name), path: expand(upload.with.path),
         env: { ...env, ...resolve(agent.env) },
-        run: agent.run || agent.with.script,
+        run: agent.run,
         installs: installedPackages(active)
       }
     }
@@ -159,7 +163,7 @@ function checkSelections() {
     assert.equal(env.CODEX_TIMEOUT_MINUTES, '7')
   }
   for (const [name, value] of [['CODEX_MAX_ACTIONS', '0'], ['CODEX_TIMEOUT_MINUTES', '1.5'],
-    ['CODEX_MAX_ACTIONS', '2\nagent=claude'], ['CODEX_TIMEOUT_MINUTES', '360']]) {
+    ['CODEX_MAX_ACTIONS', '2\nagent=claude'], ['CODEX_TIMEOUT_MINUTES', '359']]) {
     const plan = dispatch({ model: 'codex:gpt-5.5', map: 'robot' }, { [name]: value })
     assert.deepEqual(plan.started, [])
     assert.ok(plan.error.includes(name))

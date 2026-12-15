@@ -86,15 +86,11 @@ class open:
         shutil.copy(f"resized-{{number}}.png", path)
 """)
 
-    def explore(self, expected_exit=0, workflow=None, **options):
+    def explore(self, expected_exit=0, *, workflow=None, **options):
         env = dict(PATH=f"{self.bin}:{os.defpath}", HOME=str(self.work), RUNNER_TEMP=str(self.work))
         if workflow:
-            if "auth" in workflow:
-                auth = workflow["auth"]
-                result = run(["bash", "-e", "-c", auth["run"]], cwd=self.work, env={**env, **auth["env"]})
-                self.assertNotIn("private", result.stdout + result.stderr)
-            # Values supplied by the emulator action or Simulator boot step.
-            for name in ("ANDROID_SERIAL", "UDID", "DEVICE"):
+            # The Simulator boot step sets these variables via GITHUB_ENV.
+            for name in ("UDID", "DEVICE"):
                 if name in self.settings:
                     env[name] = self.settings[name]
             env.update(workflow["env"])
@@ -126,6 +122,30 @@ class open:
     def requests(self):
         return [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
 
+    def prepare_collection(self):
+        self.key = new_key(self.work / "key.pem")
+        run(["openssl", "pkey", "-in", self.key, "-pubout", "-out", self.work / "results_public.pem"])
+        self.artifacts = self.work / "artifacts"
+        self.artifacts.mkdir()
+        self.job = self.work / "job.md"
+
+    def upload(self, persona, command, path, name):
+        encrypted = run(command, cwd=self.work)
+        self.assertNotIn("private", encrypted.stdout + encrypted.stderr)
+        upload = self.artifacts / name
+        (self.work / path).rename(upload)
+        self.assertCountEqual([p.name for p in upload.iterdir()], [f"{persona}.key.bin", f"{persona}.tgz.enc"])
+        for ciphertext in upload.iterdir():
+            self.assertNotIn(b"private", ciphertext.read_bytes())
+
+    def collect(self):
+        executable(self.bin / "gh", FAKE_GH)
+        out = self.work / "collected"
+        env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_ARTIFACTS=str(self.artifacts), HOME=str(self.work))
+        collected = run(["bash", "scripts/collect.sh", "123", self.key, out], cwd=self.work, env=env)
+        self.assertNotIn("private", collected.stdout + collected.stderr + self.job.read_text())
+        return out, collected.stdout, (out / "SUMMARY.md").read_text()
+
     def dispatch(self, **credentials):
         inputs = dict(model="codex:gpt-5.5", android_personas="anna", ios_personas="sven", block_hosts="")
         limits = dict(CODEX_MAX_ACTIONS="1", CODEX_TIMEOUT_MINUTES="7")
@@ -150,34 +170,20 @@ class open:
         # is installed outside the system PATH.
         executable(self.bin / "node", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         executable(self.bin / "codex", "#!/usr/bin/env node\n" + (FIXTURES / "cli.py").read_text())
-        key = new_key(self.work / "key.pem")
-        run(["openssl", "pkey", "-in", key, "-pubout", "-out", self.work / "results_public.pem"])
+        self.prepare_collection()
         self.calls.append(("type", {"text": "private typed data"}))
         if self.platform == "ios":
             self.answer["screens"] = ["99"]
-        job = self.work / "job.md"
-        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(job))
+        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
         requests = self.requests()
         self.assert_captures_through_cap(requests, 2)
         self.assertEqual(requests[0]["model"], "gpt-5.5")
         self.assertIn("7 minutes", requests[0]["input"][0]["content"][0]["text"])
-        self.assertFalse((self.work / "mobile.auth").exists())
-        encrypted = run(["bash", "-e", "-c", workflow["encrypt"]], cwd=self.work)
-        artifacts = self.work / "artifacts"
-        artifacts.mkdir()
-        upload = artifacts / workflow["artifact"]
-        (self.work / workflow["path"]).rename(upload)
-        self.assertCountEqual([p.name for p in upload.iterdir()],
-                              [f"{self.persona}.key.bin", f"{self.persona}.tgz.enc"])
-        executable(self.bin / "gh", FAKE_GH)
-        env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_ARTIFACTS=str(artifacts), HOME=str(self.work))
-        out = self.work / "collected"
-        collected = run(["bash", "scripts/collect.sh", "123", key, out], cwd=self.work, env=env)
-        self.assertNotIn("private", encrypted.stdout + encrypted.stderr + job.read_text()
-                         + collected.stdout + collected.stderr)
+        self.upload(self.persona, ["bash", "-e", "-c", workflow["encrypt"]], workflow["path"], workflow["artifact"])
+        out, log, summary = self.collect()
         outcome = "finished" if self.platform == "android" else "incomplete"
         line = f"{self.persona}: {outcome} (1 action, 12 input tokens)"
-        for output in (job.read_text(), collected.stdout, (out / "SUMMARY.md").read_text()):
+        for output in (self.job.read_text(), log, summary):
             self.assertIn(line, output)
         saved = out / self.persona / "results"
         self.assertIn("private typed data", (saved / "agent-events.jsonl").read_text())
@@ -215,6 +221,11 @@ class open:
         (self.results / "device.log").mkdir(parents=True)
         self.explore(expected_exit=1)
         self.assertFalse((self.work / "device.log").exists())
+        self.assertFalse((self.work / "sessions").exists())
+
+    def test_delayed_setup_cannot_consume_the_time_reserved_for_collection(self):
+        self.explore(expected_exit=1, GITHUB_ACTIONS="true", CODEX_JOB_STARTED="1")
+        self.assertIn("CODEX_TIMEOUT_MINUTES", self.public)
         self.assertFalse((self.work / "sessions").exists())
 
     def test_actions_and_collection_report_only_known_token_counts_and_ignore_app_errors(self):

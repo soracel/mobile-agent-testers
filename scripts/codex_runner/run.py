@@ -114,7 +114,7 @@ def run(settings):
     for path in (folder / "report.md", folder / "findings.json"):
         path.unlink(missing_ok=True)
     errors: list[str] = []
-    limit, minutes = budgets(errors)
+    limit, minutes = budgets(errors, hosted=os.environ.get("GITHUB_ACTIONS") == "true")
     require(not errors, " ".join(errors))
     brief = prompt(persona, settings, limit, minutes)
     env["MOBILE_SESSION"] = secrets.token_hex(32)

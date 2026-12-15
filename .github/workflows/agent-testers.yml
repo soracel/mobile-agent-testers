@@ -267,6 +267,7 @@ jobs:
     if: needs.plan.outputs.android != '[]'
     env:
       AGENT: ${{ needs.plan.outputs.android_agent }}
+      ANDROID_SERIAL: emulator-5554
     runs-on: ubuntu-latest
     timeout-minutes: ${{ needs.plan.outputs.android_agent == 'codex' && 360 || 120 }}
     strategy:
@@ -275,6 +276,10 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:
+      - &job-clock
+        name: Record job start for the upload time check
+        if: env.AGENT == 'codex'
+        run: echo "CODEX_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - uses: actions/download-artifact@v4
@@ -352,24 +357,20 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
-      # The emulator action also launches SDK tools. Keep credentials out of
-      # its environment. The tester consumes this private file once at startup.
-      - name: Prepare the Android tester credential
-        id: auth
-        if: env.AGENT != 'none'
+      - name: Boot Android emulator
+        id: emulator
+        timeout-minutes: 20
+        env:
+          API_LEVEL: ${{ matrix.api }}
+          PROFILE: ${{ steps.profile.outputs.profile }}
+        run: bash scripts/android/boot.sh
+
+      - name: Agent
         env:
           OPENAI_API_KEY: &openai ${{ env.AGENT == 'codex' && secrets.OPENAI_API_KEY || '' }}
           CLAUDE_CODE_OAUTH_TOKEN: &oauth ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           ANTHROPIC_API_KEY: &anthropic ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.ANTHROPIC_API_KEY || '' }}
           LLM_API_KEY: &provider ${{ env.AGENT == 'claude' && inputs.llm_base_url && secrets.LLM_API_KEY || '' }}
-        run: |
-          umask 077
-          set -C
-          printf '%s\0' "$OPENAI_API_KEY" "$CLAUDE_CODE_OAUTH_TOKEN" "$ANTHROPIC_API_KEY" "$LLM_API_KEY" > "$RUNNER_TEMP/mobile.auth"
-      - name: Emulator + agent
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          READ_MOBILE_AUTH: ${{ env.AGENT != 'none' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -397,18 +398,11 @@ jobs:
           APP_SOURCE: ${{ inputs.source_repo || github.repository }}
           APP_REF: ${{ inputs.ref }}
           APP_COMMIT: ${{ needs.build-android.outputs.app_commit }}
-        with:
-          api-level: ${{ matrix.api }}
-          target: google_apis
-          arch: x86_64
-          profile: ${{ steps.profile.outputs.profile }}
-          ram-size: 4096M
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.1
-          script: bash scripts/android/run_agent.sh
-      - name: Remove any unused credential after a boot failure
-        if: always() && steps.auth.outcome == 'success'
-        run: rm -f "$RUNNER_TEMP/mobile.auth"
+        run: bash scripts/android/run_agent.sh
+      - name: Stop Android emulator
+        if: always() && steps.emulator.outcome == 'success'
+        timeout-minutes: 1
+        run: adb emu kill >/dev/null 2>&1 || true
 
       # Counts, durations, hashes and step ids only: no text of the app, no typed text
       - name: Replays, public (replay_traces)
@@ -440,6 +434,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.ios) }}
     steps:
+      - *job-clock
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - uses: actions/download-artifact@v4

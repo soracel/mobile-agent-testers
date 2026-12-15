@@ -73,7 +73,9 @@ with the same names. Omit them for the defaults.
 Use positive whole numbers without leading zeros. Invalid values stop planning
 before a build. Allow time for setup, encryption and upload within the
 [six-hour hosted job limit](https://docs.github.com/en/actions/reference/limits).
-The workflow rejects a mission timeout of 360 minutes or more.
+The hosted maximum is 330 minutes, leaving 15 minutes each for setup and
+upload. After boot, the tester checks that the full mission still fits with
+15 minutes left for collection. If setup ran long, retry or lower the timeout.
 These limits do not cap spending. Check the token counts in the job summary
 and the charges in your OpenAI API account.
 

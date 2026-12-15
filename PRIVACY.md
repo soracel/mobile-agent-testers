@@ -20,10 +20,9 @@ encryption protects saved results after the model has seen the screen.
 
 Hosted Codex exploration uses a restricted device server. The runner sends
 the API key only to OpenAI for authentication. The app build, emulator,
-Simulator, Codex CLI and device tools receive no OpenAI key. On Android, the
-authentication step keeps the selected credential in a private temporary
-file outside the checkout until the tester starts. The tester removes it
-before device setup. A cleanup step also runs if boot fails.
+Simulator, Codex CLI and device tools receive no OpenAI key. Both platforms
+boot their devices before the workflow makes the selected model credential
+available to the tester.
 
 Each Codex tester defaults to 40 device actions and 20 minutes. Public status
 lines and job summaries show counts and failure reasons. Keep dispatch inputs

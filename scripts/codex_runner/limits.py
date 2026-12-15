@@ -1,6 +1,11 @@
 """Per-persona limits shared by Actions planning, local checks and the runner."""
 import os
 import re
+import time
+
+HOSTED_MINUTES = 360
+SETUP_MINUTES = 15
+UPLOAD_MINUTES = 15
 
 
 def budgets(errors: list[str], *, hosted=False) -> tuple[int, int]:
@@ -18,8 +23,13 @@ def budgets(errors: list[str], *, hosted=False) -> tuple[int, int]:
 
     actions = positive("CODEX_MAX_ACTIONS", 40)
     minutes = positive("CODEX_TIMEOUT_MINUTES", 20)
-    if hosted and minutes >= 360:
-        errors.append("Set CODEX_TIMEOUT_MINUTES below the 360-minute hosted job limit. Allow time for setup and upload.")
+    if hosted:
+        maximum = HOSTED_MINUTES - SETUP_MINUTES - UPLOAD_MINUTES
+        started = os.environ.get("CODEX_JOB_STARTED")
+        if minutes > maximum:
+            errors.append(f"Set CODEX_TIMEOUT_MINUTES to at most {maximum} to leave time for setup and upload.")
+        elif started and time.time() - int(started) > (HOSTED_MINUTES - UPLOAD_MINUTES - minutes) * 60:
+            errors.append("Reduce CODEX_TIMEOUT_MINUTES or retry. Too little job time remains for the mission and upload.")
     elif minutes * 60 > 2**31 - 1:
         errors.append("CODEX_TIMEOUT_MINUTES exceeds the mission timer's range.")
     return actions, minutes

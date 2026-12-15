@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs inside android-emulator-runner once the emulator is up: checks that
+# Runs once the emulator is up: checks that
 # blocked hosts are unreachable, applies the persona's phone settings,
 # installs the app and hands the emulator to the selected agent. The agent's output
 # goes to results/ (encrypted later), never to the public log.
@@ -44,7 +44,7 @@ if [ "${THEME:-light}" = dark ]; then
 elif [ "${AGENT:-}" = codex ]; then
   adb shell cmd uimode night no || setup_failed
 fi
-# High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
+# High contrast text and color blindness filter. The workflow disables animations at boot.
 # Color blindness simulation is applied directly to screenshots in scripts/android/screen.py, since SurfaceFlinger's
 # display daltonizer does not affect `adb exec-out screencap`.
 A11Y=""

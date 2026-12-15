@@ -1,22 +1,11 @@
 # shellcheck shell=bash
-# Keep model secrets in the shell only, including during device setup.
+# Keep model secrets in the shell until the selected invocation needs them.
 export -n OPENAI_API_KEY ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN LLM_API_KEY
 unset CODEX_API_KEY CODEX_ACCESS_TOKEN
-# Android Actions boots the emulator in a third-party action. Consume the
-# private handoff before any device commands, without sourcing secret text.
-if [ "$1" = android ] && [ "${READ_MOBILE_AUTH:-}" = true ]; then
-  {
-    IFS= read -r -d '' OPENAI_API_KEY &&
-    IFS= read -r -d '' CLAUDE_CODE_OAUTH_TOKEN &&
-    IFS= read -r -d '' ANTHROPIC_API_KEY &&
-    IFS= read -r -d '' LLM_API_KEY
-  } < "$RUNNER_TEMP/mobile.auth" || { echo "::error::Missing tester credentials"; exit 1; }
-  rm -f "$RUNNER_TEMP/mobile.auth" || exit 1
-fi
 
 # The workflow passes the planned agent and model separately. Direct callers
 # can also supply the model input as written, e.g. MODEL=codex:gpt-5.5.
-if [ -z "${AGENT:-}" ] && { [ "$1" = ios ] || { [ "${MAP:-none}" = none ] && [ -z "${REPLAY_TRACES:-}" ]; }; }; then
+if [[ -z ${AGENT:-} && ( $1 = ios || ( ${MAP:-none} = none && -z ${REPLAY_TRACES:-} ) ) ]]; then
   case "${MODEL:-}" in
     codex|codex:*) AGENT=codex; export MODEL="${MODEL#codex:}" ;;
   esac
