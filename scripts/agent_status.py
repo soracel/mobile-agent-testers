@@ -1,4 +1,4 @@
-"""Says how an agent's `claude -p` run ended, without printing anything it wrote.
+"""Says how a persona run ended, without printing anything it wrote.
 
 The workflow's logs are public, so this reads results/agent-output.json and
 results/agent-errors.txt (both encrypted later with the rest of the results)
@@ -21,6 +21,7 @@ PATTERNS = [
     ("overloaded", r"overloaded_error|api error: 529|overloaded"),
 ]
 PROBLEMS = {
+    "incomplete": ("warning", "incomplete", "Check the saved Codex events and device diagnostics."),
     "usage_limit": ("warning", "stopped on a Claude usage limit",
                     "Your plan's usage limit was reached. Wait for the reset, then run fewer personas at once "
                     "(android_personas, ios_personas)."),
@@ -58,6 +59,11 @@ def classify(output_path, errors_path):
     if isinstance(data, list):   # some versions print every message: the result comes last
         data = next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
     details = {}
+    if isinstance(data, dict) and data.get("agent") == "codex":
+        if type(data.get("actions")) is int:
+            details["actions"] = data["actions"]
+        complete = data.get("status") == "complete" and data.get("exit_status") == 0
+        return ("finished" if complete else "incomplete"), details
     if isinstance(data, dict):
         for key in ("num_turns", "total_cost_usd"):
             if isinstance(data.get(key), (int, float)) and not isinstance(data.get(key), bool):
@@ -77,6 +83,8 @@ def classify(output_path, errors_path):
 
 def describe(status, details):
     parts = []
+    if "actions" in details:
+        parts.append(f"{details['actions']} actions")
     if "num_turns" in details:
         parts.append(f"{details['num_turns']} turns")
     if "total_cost_usd" in details:

@@ -1,0 +1,125 @@
+"""Run one restricted mobile exploration after device setup."""
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
+from codex_runner.exploration import Exploration, prompt  # noqa: E402
+from codex_runner.gate import gate  # noqa: E402
+from codex_runner.session import RestrictionError, require  # noqa: E402
+
+RESULTS = Path("results")
+
+
+def budget(name, default):
+    raw = os.environ.get(name, str(default))
+    require(re.fullmatch(r"[1-9][0-9]*", raw), name)
+    return int(raw)
+
+
+def expire(signum, frame):
+    raise TimeoutError("mission timed out")
+
+
+def execute(args, work, env, session, server, minutes):
+    """Bound the whole session, including MCP calls and any pending model request."""
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    signal.signal(signal.SIGALRM, expire)
+    with (RESULTS / "agent-events.jsonl").open("wb") as output, (RESULTS / "agent-errors.txt").open("wb") as errors:
+        with subprocess.Popen(args, cwd=work, env=env, stdin=subprocess.PIPE, stdout=output, stderr=errors,
+                              start_new_session=True) as proc:
+            try:
+                signal.alarm(minutes * 60)
+                proc.communicate(session.brief.encode())
+                server.shutdown()
+            except TimeoutError:
+                # Do not wait on the provider thread. Its listener closes on
+                # leaving the gate and a timed-out response cannot be dispatched.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                return None
+            finally:
+                signal.alarm(0)
+    return proc.returncode
+
+
+def finish(session, code, failure):
+    if code is not None and not session.started and (failure or code):
+        raise RestrictionError("the required MCP server and allowed tools") from failure
+    status = dict(agent="codex", model=session.model, exit_status=code, status="incomplete",
+                  actions=session.actions)
+    if code is None:
+        status["reason"] = "timeout"
+        print("::warning::Codex exploration timed out and is incomplete.")
+    else:
+        try:
+            if failure:
+                raise failure
+            events = [json.loads(line) for line in (RESULTS / "agent-events.jsonl").read_bytes().splitlines()]
+            session.finish(code, events)
+            status["status"] = "complete"
+        except Exception:
+            traceback.print_exc()
+            print("::warning::Codex exploration incomplete. Check the saved results and diagnostics.")
+        else:
+            print(f"Codex exploration complete ({status['actions']} actions).")
+    (RESULTS / "agent-output.json").write_text(json.dumps(status) + "\n")
+
+
+def run(settings):
+    env = {"PATH": os.defpath, "HOME": str(Path.home())}
+    cli = pinned_cli(env)
+    key = os.environ.pop("OPENAI_API_KEY", "")
+    require(key.strip(), "OPENAI_API_KEY")
+    model = os.environ.get("MODEL", "")
+    require(model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model), "codex:<model-id>")
+    require(Path(os.environ["BRIEF"]).resolve() == Path("AGENT_BRIEF.md").resolve(), "exploration brief")
+    persona, = [p for p in json.loads(Path("personas.json").read_text(encoding="utf-8"))
+                if p["id"] == os.environ["PERSONA"] and p["platform"] == "android"]
+    folder = RESULTS / persona["id"]
+    for path in (folder / "report.md", folder / "findings.json"):
+        path.unlink(missing_ok=True)
+    limit = budget("CODEX_MAX_ACTIONS", 40)
+    minutes = budget("CODEX_TIMEOUT_MINUTES", 20)
+    require(minutes * 60 <= 2**31 - 1, "CODEX_TIMEOUT_MINUTES")
+    brief = prompt(persona, settings, limit, minutes)
+    env["MOBILE_SESSION"] = secrets.token_hex(32)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        env["CODEX_HOME"] = str(work)
+        session = Exploration(model, brief, folder, work / "screen.json", limit)
+        device_env = {k: os.environ[k] for k in ("PATH", "HOME", "ANDROID_SERIAL", "ECR_REAL_ADB",
+                      "ECR_ACTION_LOG", "COLOR_FILTER") if k in os.environ}
+        device_env["RUNNER_TEMP"] = tmp
+        device = dict(root=os.getcwd(), folder=str(folder), env=device_env, state=str(session.state), limit=limit)
+        (work / "device-input").write_text(json.dumps(device))
+        with gate(session, env["MOBILE_SESSION"], key) as server:
+            args = command(cli, work, server.server_port, env, session, HERE / "android.py", chatgpt=False)
+            code = execute(args, work, env, session, server, minutes)
+            finish(session, code, server.failure)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(run(sys.argv[1]))
+    except RestrictionError as error:
+        traceback.print_exc()
+        print(f"::error::Cannot start Codex. Check {error}.")
+        sys.exit(1)
+    except Exception:
+        traceback.print_exc()
+        print(f"::error::Check {VERSION}, the bundled model ID, and device setup.")
+        sys.exit(1)
