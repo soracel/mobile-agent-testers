@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import device_state  # noqa: E402
+from codex_runner.limits import seconds_before_upload  # noqa: E402
 
 ADAPTER = "packages/adapter-maestro/src/index.ts"
 CLI = "packages/cli/src/main.ts"
@@ -53,8 +54,10 @@ def read_result(output):
         if head:
             result = {"status": STATUS[head.group(1)], "ms": int(head.group(2))}
             continue
-        found = DIVERGENCE.match(line) if result and "reason" not in result else None
-        if found and result["status"] in ("fail", "known_bug"):
+        if result is None or "reason" in result or result["status"] not in ("fail", "known_bug"):
+            continue
+        found = DIVERGENCE.match(line)
+        if found:
             result["reason"] = found.group(1)
             for key, value in (("step", found.group(2)), ("oracle", found.group(3))):
                 if value:
@@ -173,8 +176,18 @@ def main(argv=None, run=run_tool):
     args = parser.parse_args(argv)
 
     results = Path(args.results)
+
+    def run_before_upload(command, cwd, env, timeout):
+        # A long Codex mission can leave less than a full replay window.
+        remaining = seconds_before_upload()
+        if remaining <= 0:
+            raise TimeoutError("Replay stopped to leave time for encrypted collection.")
+        return run(command, cwd, env, min(timeout, remaining))
+
     try:
-        result, steps, printed = replay(results, Path(args.ecr), dict(os.environ), args.timeout, run)
+        result, steps, printed = replay(results, Path(args.ecr), dict(os.environ), args.timeout, run_before_upload)
+    except TimeoutError as error:
+        result, steps, printed = {"status": "timeout"}, [], str(error)
     except (OSError, ValueError, AttributeError) as error:
         result, steps, printed = {"status": "not_run"}, [], f"{type(error).__name__}: {error}\n"
     step_ids = [step.get("id") for step in steps]

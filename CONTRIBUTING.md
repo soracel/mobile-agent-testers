@@ -50,7 +50,7 @@ Test offline with `python3 -m unittest tests.test_web`. With Playwright and its 
 
 ### Physical Android phones
 
-On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator: it changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with android-emulator-runner. A `device: physical` option would skip both and use the phone that `adb devices` lists.
+On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator. It changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with [scripts/android/boot.sh](scripts/android/boot.sh). A `device: physical` option would skip both and use the phone that `adb devices` lists.
 
 ### New personas
 
@@ -64,7 +64,7 @@ On Android, these are `adb shell settings put` calls (`secure high_text_contrast
 
 ### Other CI
 
-The workflow is written for GitHub Actions (job matrix, macOS runners, android-emulator-runner). The build scripts, the persona tools and the encryption ([scripts/encrypt_results.sh](scripts/encrypt_results.sh)) are portable: a GitLab CI, Bitrise or Codemagic version would reuse them.
+The workflow uses a GitHub Actions job matrix, macOS runners and a Linux runner with KVM for Android. Other CI systems can reuse the build scripts, persona tools and [encryption script](scripts/encrypt_results.sh).
 
 [.gitlab-ci.yml](.gitlab-ci.yml) runs the offline checks on GitLab, and the Android testers on a runner with KVM that reuses [scripts/build/android.sh](scripts/build/android.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh) unchanged; iOS still needs a macOS runner. Bitrise and Codemagic are still open: one per issue.
 

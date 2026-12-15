@@ -76,6 +76,7 @@ before a build. Allow time for setup, encryption and upload within the
 The hosted maximum is 330 minutes, leaving 15 minutes each for setup and
 upload. After boot, the tester checks that the full mission still fits with
 15 minutes left for collection. If setup ran long, retry or lower the timeout.
+Optional Android `replay_path` stops at the start of that collection window.
 These limits do not cap spending. Check the token counts in the job summary
 and the charges in your OpenAI API account.
 
