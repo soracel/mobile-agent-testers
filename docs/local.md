@@ -1,0 +1,59 @@
+# Check a local run on an Apple Silicon Mac
+
+From the testers checkout, replace `<model-id>` with an image-capable model ID
+available to your ChatGPT account.
+
+```bash
+python3 scripts/local.py check --model 'codex:<model-id>' \
+  --android malik,grace --ios yuki,amira
+```
+
+This command **only checks prerequisites**. It lists problems across both
+platforms and exits nonzero if any check fails. It never builds, boots devices,
+installs tools or contacts a model. A passing check confirms local configuration.
+It cannot verify model access or quota, or prove that an app will build or run.
+
+## What to have installed
+
+- Use a native arm64 terminal, Python 3.9 or later with Pillow, and Codex CLI
+  with an existing [ChatGPT sign-in](https://developers.openai.com/codex/auth/).
+  The check reads the status via `codex login status` and requires ChatGPT.
+  Use `codex login` to sign in if needed. Unset `OPENAI_API_KEY`, `CODEX_API_KEY`,
+  `CODEX_ACCESS_TOKEN`, `OPENAI_BASE_URL` and `LLM_BASE_URL` in this shell.
+  Local checks require no GitHub setup or API billing.
+- **Android** needs Java and the Android SDK with command-line tools
+  (`avdmanager`), platform tools (`adb`), build tools (`aapt2`) and the emulator.
+  Set `ANDROID_HOME` if the SDK is outside `~/Library/Android/sdk`.
+  Check the exact profile ID with `avdmanager list device -c`. Use SDK Manager
+  to install the Google APIs arm64-v8a image for the persona's exact API level.
+- **iOS** needs Xcode with `xcrun simctl`, AXe (`axe`) and a Simulator runtime
+  supporting the exact model. Any installed patch within the requested iOS
+  major version qualifies. Check runtimes in Xcode Settings.
+
+## Choose the run
+
+Use comma-separated IDs from [personas.json](../personas.json), `all` for
+every persona on one platform or `none` to skip it. Omitted platforms are
+skipped. A missing match stops the entire selection.
+
+| Input | What the check expects |
+| --- | --- |
+| No project options | The bundled Expo demo. Have Node, npm and npx available, plus a JDK for Android and Xcode with CocoaPods for iOS. |
+| `--app-dir DIR` | A trusted local project. The [framework detector](../scripts/build/detect.sh) selects the tools and project files to check for each platform. |
+| `--apk-path FILE` or `--ios-app-path DIR` | A prebuilt APK or Simulator `.app` relative to the current directory or at an absolute path. Checks basic package structure and skips source build tools for that platform. |
+| `--android-build COMMAND` or `--ios-build COMMAND` | A trusted custom command paired with the corresponding output option above. Give a project-relative output path. The command and its dependencies stay untested. |
+| `--brief FILE` | Defaults to [exploration](../AGENT_BRIEF.md). Use [improvement](../briefs/improve.md), [reproduction](../briefs/reproduce.md) or a UTF-8 custom brief referencing `AGENT_BRIEF.md` or both `report.md` and `findings.json`. Mapping and repair are unsupported. |
+| `--bug-report FILE` | A nonempty local UTF-8 file of reproduction steps. Required for reproduction. Supplying it with the default brief selects reproduction. |
+
+Set `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` to positive whole numbers
+to override the default **40 device actions and 20 minutes per persona**.
+Build and boot time are excluded.
+
+## Privacy
+
+The check sends no test content. During a persona run the model receives
+screenshots, visible text, the persona, device details, brief and any bug
+report. Use test data. Local results stay in plaintext under the Git-ignored
+`runs/` directory. Keep them private. Local host blocking is off by default,
+so the app can reach analytics services. The check leaves DNS and firewall
+settings untouched.

@@ -43,6 +43,10 @@ Codex in GitHub Actions uses [OpenAI API billing](https://help.openai.com/en/art
 
 ## Quick start
 
+On an Apple Silicon Mac, you can [check local prerequisites](docs/local.md)
+for Android and iOS together using your ChatGPT sign-in. This check needs
+no GitHub setup and runs no missions.
+
 For Codex, use a checkout that includes the OpenAI option in both setup
 scripts. For an existing fork, skip to the secret command below.
 
