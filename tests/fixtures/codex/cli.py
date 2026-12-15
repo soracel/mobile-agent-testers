@@ -14,7 +14,7 @@ if "debug" in sys.argv:
     print(json.dumps({"models": [{"slug": "gpt-5.5"}]}))
     sys.exit()
 
-print("private CLI diagnostic", file=sys.stderr)
+print("private CLI diagnostic: Invalid API key", file=sys.stderr)
 assert "private-key" not in str(sys.argv) + str(os.environ)
 assert "--sandbox" in sys.argv and "read-only" in sys.argv and "--ignore-user-config" in sys.argv
 model = sys.argv[sys.argv.index("-m") + 1]
@@ -50,7 +50,9 @@ namespace = dict(type="namespace", name="mcp__device", tools=tools)
 emit("thread.started")
 emit("turn.started")
 inputs = []
-probes = json.loads((home / "plan.json").read_text()).get("probes", {})
+plan = json.loads((home / "plan.json").read_text())
+probes = plan.get("probes", {})
+cli = plan.get("cli", {})
 while True:
     for name, args in probes.get(str(len(inputs)), []):
         assert rpc("tools/call", name=name, arguments=args).get("isError")
@@ -61,11 +63,17 @@ while True:
     item, = [event["item"] for event in events if event["type"] == "response.output_item.done"]
     if item["type"] == "message":
         emit("item.completed", item=dict(type="agent_message", text=item["content"][0]["text"]))
-        emit("turn.completed", usage={"input_tokens": 12})
+        if cli.get("timeout"):
+            import signal, time
+            os.kill(os.getppid(), signal.SIGALRM)
+            time.sleep(3)
+        print(json.dumps(cli.get("terminal", dict(type="turn.completed", usage={"input_tokens": 12}))), flush=True)
         break
     args = json.loads(item["arguments"])
     call = dict(type="mcp_tool_call", server="device", tool=item["name"], arguments=args)
     emit("item.started", item=dict(call, status="in_progress"))
+    if item["name"] == cli.get("stop_before"):
+        sys.exit(1)
     reply = rpc("tools/call", name=item["name"], arguments=args)
     text, image = reply["content"]
     output = [dict(type="input_text", text=text["text"]),
@@ -74,3 +82,5 @@ while True:
     emit("item.completed", item=dict(call, status="completed"))
 server.stdin.close()
 server.wait()
+if cli.get("exit_status"):
+    sys.exit(cli["exit_status"])

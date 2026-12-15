@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 
 from . import android, device
-from .reports import TEXT, check_evidence, schema, valid, write_reports
+from .reports import SCREENS, check_evidence, schema, valid, write_reports
 from .session import RestrictedSession, require
 
 
@@ -41,7 +41,7 @@ and for each issue, keeping issues in report order. The runner adds links. Inclu
 
 class Exploration(RestrictedSession):
     def __init__(self, model, brief, folder, state, limit, platform):
-        super().__init__(model, brief, schema({"type": "array", "items": TEXT}),
+        super().__init__(model, brief, schema(SCREENS),
                          [t["name"] for t in device.tools(platform)])
         self.platform = platform
         self.folder = folder
@@ -52,6 +52,14 @@ class Exploration(RestrictedSession):
     @property
     def actions(self):
         return device.action_count(len(self.calls))
+
+    @property
+    def performed_actions(self):
+        """A call accepted by the gate can still be interrupted before dispatch."""
+        try:
+            return json.loads(self.state.read_text())["actions"]
+        except (OSError, ValueError, KeyError):
+            return device.action_count(len(self.images))
 
     def request(self, body):
         request = super().request(body)

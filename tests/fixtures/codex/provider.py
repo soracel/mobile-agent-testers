@@ -17,6 +17,10 @@ class Responses:
             print(data, file=log)
         plan = json.loads(Path("plan.json").read_text())
         index = sum(item["type"] == "function_call_output" for item in json.loads(data)["input"])
+        if index and plan["provider_error"]:
+            self.status = plan["provider_error"]["status"]
+            self.error = {"code": plan["provider_error"]["code"], "message": "private request for 401 tokens"}
+            return
         if index < len(plan["calls"]):
             name, args = plan["calls"][index]
             self.item = dict(type="function_call", name=name, arguments=json.dumps(args),
@@ -28,7 +32,13 @@ class Responses:
     def getresponse(self):
         return self
 
+    def read(self):
+        return json.dumps({"error": self.error}).encode()
+
     def __iter__(self):
+        if hasattr(self, "error"):
+            yield b'data: ' + json.dumps(dict(type="response.failed", response=dict(error=self.error))).encode() + b'\n'
+            return
         for event in [dict(type="response.output_item.done", item=self.item),
                       dict(type="response.completed", response=dict(id="abc", usage=dict(input_tokens=12, output_tokens=8, total_tokens=20)))]:
             yield b"data: " + json.dumps(event).encode() + b"\n"

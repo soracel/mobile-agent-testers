@@ -12,6 +12,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(ROOT / "tests"))
+from codex_mobile import png  # noqa: E402
 import summarize  # noqa: E402
 
 FINDINGS = {
@@ -51,6 +53,68 @@ class Summary(unittest.TestCase):
     def test_broken_findings_file_is_skipped(self):
         write_run(self.tmp.name, {"olga": "{not json"})
         self.assertEqual(len(summarize.load(self.tmp.name)[0]), 5)
+
+    def test_an_incomplete_run_alone_does_not_look_like_a_clean_test(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_run(d, {"anna": FINDINGS["anna"]})
+            root = Path(d, "anna", "results")
+            (root / "agent-output.json").write_text(json.dumps(
+                dict(agent="codex", status="incomplete", reason="quota", exit_status=1)))
+            result = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+        self.assertIn("anna: incomplete (quota exhausted)", result)
+        self.assertIn("0 complete, 1 incomplete", result)
+        for misleading in ("0 reports", "no issues", "average score", "Send button cut"):
+            self.assertNotIn(misleading, result)
+
+    def test_codex_events_without_a_readable_status_never_fall_back_to_legacy_findings(self):
+        for persona in ("anna", "noah"):
+            root = Path(self.tmp.name, persona, "results")
+            (root / "agent-events.jsonl").write_text('{"type":"turn.completed"}\n')
+            if persona == "anna":
+                (root / "agent-output.json").write_text('{"agent":"codex",')
+            errors = root / "agent-errors.txt"
+            errors.write_text("Invalid API key")
+            status = subprocess.check_output([sys.executable, str(ROOT / "scripts/agent_status.py"),
+                                              root / "agent-output.json", errors, persona], env={}, text=True)
+            self.assertEqual(status.strip(), f"WARNING: {persona}: incomplete")
+        self.assertEqual(summarize.load(self.tmp.name)[1], [7])
+
+    def test_old_codex_events_cannot_override_a_claude_result(self):
+        result = dict(type="result", subtype="success", num_turns=5)
+        for persona, record in [("anna", result), ("noah", [dict(type="system"), result])]:
+            root = Path(self.tmp.name, persona, "results")
+            (root / "agent-events.jsonl").write_text('{"type":"turn.failed"}\n')
+            (root / "agent-output.json").write_text(json.dumps(record))
+            status = subprocess.check_output([sys.executable, str(ROOT / "scripts/agent_status.py"),
+                                              root / "agent-output.json", root / "agent-errors.txt", persona],
+                                             env={}, text=True)
+            self.assertEqual(status.strip(), f"{persona}: finished (5 turns)")
+        self.assertEqual(sorted(summarize.load(self.tmp.name)[1]), [6, 7, 8])
+
+    def test_broken_collected_evidence_cannot_hide_behind_one_valid_screenshot(self):
+        with tempfile.TemporaryDirectory() as d:
+            valid = dict(score=8, issues=[])
+            issue = dict(title="Clipped", screen="Home", screens=["01"], severity="minor")
+            cases = {"anna": valid, "olga": valid, "malik": valid, "kenji": valid,
+                     "lucia": dict(valid, issues=[issue]),
+                     "grace": dict(valid, improvements=7),
+                     "layla": dict(valid, reproduced="no", note="All tabs opened.", evidence=["01"])}
+            write_run(d, cases)
+            for persona in cases:
+                folder = Path(d, persona, "results", persona)
+                status = dict(agent="codex", persona=persona, status="complete", exit_status=0)
+                (folder.parent / "agent-output.json").write_text(json.dumps(status))
+                report = {"olga": "[01](01.png)", "malik": "Blocked [01](01.png) [02](missing.png)",
+                          "lucia": "\n\n[01](01.png)\n- Issue 1 — [01](01.png)\n",
+                          "layla": "Reproduced: no [02](02.png)"}.get(persona, "Blocked [01](01.png)")
+                (folder / "report.md").write_text(report)
+                image = png(2, 2, 25)
+                (folder / "01.png").write_bytes(image[:33] + image[-12:] if persona == "kenji" else image)
+            output = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+        self.assertIn("1 complete, 6 incomplete", output)
+        self.assertIn("anna: finished", output)
 
     def test_identical_titles_merge_whatever_the_case(self):
         groups = summarize.group_by_title(self.findings)
@@ -225,6 +289,33 @@ class Reproduction(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("Reproduced on 0 of 1 devices", out.stdout)
         self.assertTrue(out.stdout.endswith("Nothing else.\n"))
+
+    def test_only_evidenced_codex_verdicts_count_even_if_partial_files_survive(self):
+        with tempfile.TemporaryDirectory() as d:
+            verdict = dict(reproduced="no", note="All tabs opened.", evidence=["01"], issues=[])
+            cases = {"anna": verdict, "malik": dict(verdict, evidence=["02"]), "olga": verdict,
+                     "grace": verdict, "kenji": dict(verdict, issues="none"),
+                     "layla": dict(verdict, reproduced="yes"), "ravi": dict(verdict, reproduced="unclear"),
+                     "lucia": verdict}
+            write_run(d, cases)
+            for persona in cases:
+                root = Path(d, persona, "results")
+                result = dict(agent="codex", persona=persona, exit_status=0, status="complete",
+                              terminal_event="turn.completed", actions=3)
+                if persona == "olga":
+                    result.update(exit_status=None, status="incomplete", reason="timeout")
+                (root / "agent-output.json").write_text(json.dumps(result))
+                answer = "yes" if persona == "lucia" else cases[persona]["reproduced"]
+                (root / persona / "report.md").write_text("  " if persona == "grace" else f"Reproduced: {answer}")
+                (root / persona / "01.png").write_bytes(png(2, 2, 25))
+            output = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+        self.assertIn("3 complete, 5 incomplete. 1 completed with no issues", output)
+        self.assertIn("not reproduced on 1", output)
+        self.assertIn("| no | anna |", output)
+        self.assertIn("olga: incomplete (timed out)", output)
+        for persona in ("malik", "grace", "kenji"):
+            self.assertIn(f"{persona}: incomplete", output)
 
 
 

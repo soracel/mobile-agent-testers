@@ -2,10 +2,51 @@
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import re
 import secrets
 from typing import Optional
 
 from .session import require
+
+ERROR_CODES = {
+    "invalid_api_key": "auth", "authentication_error": "auth", "unauthorized": "auth",
+    "insufficient_quota": "quota", "usage_limit_reached": "quota", "billing_hard_limit_reached": "quota",
+    "rate_limit_exceeded": "rate_limit", "rate_limit_error": "rate_limit",
+    "timeout": "timeout", "request_timeout": "timeout",
+}
+
+
+def provider_reason(error, status=None):
+    """Only called with a provider error or the CLI's terminal error, never a transcript."""
+    if isinstance(error, dict):
+        for field in ("code", "type"):
+            code = error.get(field)
+            if isinstance(code, str) and code in ERROR_CODES:
+                return ERROR_CODES[code]
+        error = error.get("message")
+    if status in (401, 403):
+        return "auth"
+    if status in (408, 504):
+        return "timeout"
+    # A 429 can mean either exhausted quota or a temporary rate limit.
+    text = error.lower().replace("_", " ") if isinstance(error, str) else ""
+    if re.search(r"quota|usage limit|billing hard limit|out of credits", text):
+        return "quota"
+    if status == 429 or re.search(r"(?:status|http|api error)[: ]+429\b|rate limit|too many requests", text):
+        return "rate_limit"
+    if re.search(r"(?:status|http|api error)[: ]+401\b|unauthorized|(?:incorrect|invalid) api key|authentication", text):
+        return "auth"
+    if re.search(r"timed? out|timeout", text):
+        return "timeout"
+    return "error"
+
+
+class ProviderError(RuntimeError):
+    """Keep the cause at the gate. The CLI sees only a generic rejection."""
+
+    def __init__(self, status, error):
+        self.reason = provider_reason(error, status)
+        super().__init__(f"model HTTP {status} ({self.reason})")
 
 
 def complete(request, headers, schema, api_key):
@@ -26,12 +67,21 @@ def complete(request, headers, schema, api_key):
         connection.request("POST", path, json.dumps(request),
                            {**auth, "Content-Type": "application/json", "Accept": "text/event-stream"})
         response = connection.getresponse()
-        require(response.status == 200, f"model HTTP {response.status}")
+        if response.status != 200:
+            try:
+                body = json.loads(response.read())
+            except ValueError:
+                body = None
+            raise ProviderError(response.status, body.get("error") if isinstance(body, dict) else None)
         items = []
         for line in response:
             if not line.startswith(b"data: "):
                 continue
             event = json.loads(line[6:])
+            if event["type"] == "response.failed":
+                raise ProviderError(response.status, event["response"].get("error"))
+            if event["type"] == "error":
+                raise ProviderError(response.status, event.get("error", event))
             if event["type"] == "response.output_item.done" and event["item"]["type"] != "reasoning":
                 items.append(event["item"])
             if event["type"] == "response.completed":
