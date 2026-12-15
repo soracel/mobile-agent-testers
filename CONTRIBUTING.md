@@ -25,6 +25,8 @@ For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGEN
 
 Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. Hosted dispatch remains disabled pending [#9](https://github.com/soracel/mobile-agent-testers/issues/9).
 
+After decryption, check the **Codex persona runs** section of `SUMMARY.md` before interpreting an empty issue list. Incomplete runs stay out of the scores and clean counts. Check the reason in `results/agent-output.json` and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log` alongside it. The status reader reports device actions and available token counts. Cached and reasoning tokens are breakdowns of usage, so don't add them to the input and output counts.
+
 ### Other agent CLIs (OpenCode, Gemini CLI, Goose...)
 
 [scripts/mobile_agent.sh](scripts/mobile_agent.sh) launches Claude Code for both mobile platforms. The [iOS](scripts/ios/run_agent.sh) and [Android](scripts/android/run_agent.sh) runners supply the prompt and device commands. The mission comes from [AGENT_BRIEF.md](AGENT_BRIEF.md) or a file in [briefs/](briefs/).

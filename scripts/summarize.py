@@ -1,5 +1,6 @@
 """Merges every results/<persona>/findings.json of a collected run into one
 Markdown summary, most severe first, with how many personas hit each issue.
+Codex runs also show their status, including incomplete runs without findings.
 
 By default only identical titles are merged, and no model is called. With
 SUMMARY_GROUPING=1 and the `claude` CLI installed, Claude also groups the reports
@@ -64,9 +65,9 @@ def read_object(path):
 def persona_runs(run_dir):
     """Include incomplete Codex runs even if the runner never wrote findings."""
     for root in sorted(Path(run_dir).glob("*/results")):
-        record = read_object(root / "agent-output.json")
-        if record and record.get("agent") == "codex":
-            yield agent_status.collected_codex(root, record)
+        result = agent_status.collected_codex(root, read_object(root / "agent-output.json"))
+        if result:
+            yield result
         else:
             for path in sorted(root.glob("*/findings.json")):
                 yield path.parent.name, read_object(path), None
@@ -87,7 +88,8 @@ def render_outcomes(run_dir):
             continue
         if outcome[0] == "finished":
             complete += 1
-            if data and data.get("issues") == []:
+            # A reproduction lists only incidental issues in the issues array.
+            if data and data.get("issues") == [] and data.get("reproduced", "no") == "no":
                 clean += 1
         lines.append(f"- {persona}: {agent_status.describe(*outcome)}")
     if not lines:
@@ -116,7 +118,8 @@ def text(x, default=""):
 
 
 def load(run_dir):
-    findings, scores = [], []
+    findings: list[dict] = []
+    scores = []
     for persona, data in per_persona(run_dir):
         if number(data.get("score")) is not None:
             scores.append(data["score"])
@@ -157,7 +160,7 @@ def load_walkthrough(run_dir):
             if not isinstance(i, dict) or not str(i.get("title") or "").strip():
                 continue
             area, impact = (str(i.get(k) or "").strip().lower() for k in ("area", "impact"))
-            screens = i.get("screens") if isinstance(i.get("screens"), list) else []
+            screens = i["screens"] if isinstance(i.get("screens"), list) else []
             ideas.append({"title": str(i["title"]).strip(), "area": area if area in AREAS else "other",
                           "impact": impact if impact in IMPACTS else "?", "why": str(i.get("why") or "").strip(),
                           "screen": str(i.get("screen") or "").strip(), "screens": [str(x) for x in screens]})
@@ -222,7 +225,7 @@ def render_walkthrough(rows):
     ideas = [dict(i, persona=r["persona"]) for r in rows for i in r["ideas"]]
     if not ideas:
         return lines + [""]
-    areas = defaultdict(lambda: [0, set()])
+    areas: defaultdict[str, list] = defaultdict(lambda: [0, set()])
     for i in ideas:
         areas[i["area"]][0] += 1
         areas[i["area"]][1].add(i["persona"])
@@ -242,7 +245,7 @@ def render_walkthrough(rows):
 
 
 def group_by_title(findings):
-    groups = {}
+    groups: dict[str, dict] = {}
     for f in findings:
         g = groups.setdefault(f["title"].lower(), {"title": f["title"], "class": "", "ids": []})
         g["ids"].append(f["id"])
@@ -270,7 +273,10 @@ def group_with_claude(findings):
                              input=PROMPT.format(classes=", ".join(CLASSES), reports=reports),
                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         text = json.loads(out.stdout).get("result", "")
-        groups = json.loads(re.search(r"\{.*\}", text, re.S).group(0))["groups"]
+        match = re.search(r"\{.*\}", text, re.S)
+        if not match:
+            raise ValueError("missing groups")
+        groups = json.loads(match.group(0))["groups"]
     except Exception as e:  # no login, usage limit, timeout, not JSON...
         print(f"Claude grouping skipped ({type(e).__name__}): identical titles only", file=sys.stderr)
         return None
@@ -339,7 +345,7 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None, outcomes=
         lines.append(f"| {r['sev']} | {cell(r['title'])} | {len(r['personas'])} ({', '.join(r['personas'])}) "
                      f"| {cell(', '.join(r['screens']))} |" + (f" {r['class']} |" if by_claude else ""))
     if by_claude:
-        classes = defaultdict(lambda: [0, set()])
+        classes: defaultdict[str, list] = defaultdict(lambda: [0, set()])
         for r in rows:
             classes[r["class"]][0] += 1
             classes[r["class"]][1].update(r["personas"])

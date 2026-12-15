@@ -70,6 +70,8 @@ class Device:
         # it cannot accept another action without a fresh successful capture.
         if self.count:
             PLATFORMS[self.platform].act(name, args, self.size)
+            # Count the interaction even if the follow-up screenshot fails.
+            self.state.write_text(json.dumps(dict(actions=self.count)))
         self.count += 1
         number = f"{self.count:02}"
         script = f"scripts/{self.platform}/screen.py"
@@ -79,7 +81,8 @@ class Device:
         text = (f"{number}.png | {self.limit - action_count(self.count)} actions left | {w}x{h} "
                 + PLATFORMS[self.platform].COORDINATES + "\n" + screen["elements"])
         data = (self.folder / f"{number}.png").read_bytes()
-        self.state.write_text(json.dumps(dict(number=self.count, text=text, size=self.size)))
+        self.state.write_text(json.dumps(dict(number=self.count, actions=action_count(self.count),
+                                              text=text, size=self.size)))
         return {"content": [{"type": "text", "text": text},
                             {"type": "image", "mimeType": "image/png", "data": base64.b64encode(data).decode()}]}
 

@@ -19,7 +19,7 @@ class Responses:
         index = sum(item["type"] == "function_call_output" for item in json.loads(data)["input"])
         if index and plan["provider_error"]:
             self.status = plan["provider_error"]["status"]
-            self.error = {"code": plan["provider_error"]["code"], "message": "private provider diagnostic"}
+            self.error = {"code": plan["provider_error"]["code"], "message": "private request for 401 tokens"}
             return
         if index < len(plan["calls"]):
             name, args = plan["calls"][index]

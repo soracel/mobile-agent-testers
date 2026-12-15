@@ -55,6 +55,7 @@ class Exploration(unittest.TestCase):
         self.answer: dict = dict(report="## private report\nAccount creation blocked at launch.", screens=["01"],
                                  findings=dict(score=4, issues=[]))
         self.provider_error: dict = {}
+        self.cli: dict = {}
 
     def screens(self, count, raw: tuple[int, int], resized: tuple[int, int]):
         for n in range(1, count + 1):
@@ -92,7 +93,8 @@ class open:
         (self.work / "device.log").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
-        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error)
+        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
+                    cli=self.cli)
         (self.work / "plan.json").write_text(json.dumps(plan))
         proc = subprocess.run(["bash", f"scripts/{self.platform}/run_agent.sh"], cwd=self.work, env=env,
                               text=True, capture_output=True, timeout=30)
@@ -141,11 +143,10 @@ class open:
         self.assertFalse((self.work / "sessions").exists())
 
     def test_actions_and_collection_report_only_known_token_counts_and_ignore_app_errors(self):
-        cli = self.bin / "codex"
-        executable(cli, cli.read_text().replace('usage={"input_tokens": 12}', '''usage={
+        self.cli["terminal"] = dict(type="turn.completed", usage={
             "input_tokens": 1785, "cached_input_tokens": 0, "output_tokens": 235,
             "reasoning_output_tokens": 70, "cache_write_input_tokens": -1,
-            "total_tokens": True, "num_turns": 17, "total_cost_usd": 22, "private": 42}'''))
+            "total_tokens": True, "num_turns": 17, "total_cost_usd": 22, "private": 42})
         self.answer["report"] += " API Error: 401. Insufficient quota."
         self.calls.append(("type", {"text": "private API Error: 429"}))
         summary = self.work / "job.md"
@@ -176,12 +177,7 @@ class open:
 
     def test_timeout_preserves_partial_diagnostics_without_releasing_a_report(self):
         # Expire the mission clock as the CLI prepares to report, without waiting 20 minutes.
-        cli = self.bin / "codex"
-        executable(cli, cli.read_text().replace('        emit("turn.completed",', '''
-        import signal, time
-        os.kill(os.getppid(), signal.SIGALRM)
-        time.sleep(3)
-        emit("turn.completed",'''))
+        self.cli["timeout"] = True
         self.explore()
         self.assert_incomplete()
         self.assertIn("timed out", self.public)

@@ -8,20 +8,35 @@ from typing import Optional
 
 from .session import require
 
+ERROR_CODES = {
+    "invalid_api_key": "auth", "authentication_error": "auth", "unauthorized": "auth",
+    "insufficient_quota": "quota", "usage_limit_reached": "quota", "billing_hard_limit_reached": "quota",
+    "rate_limit_exceeded": "rate_limit", "rate_limit_error": "rate_limit",
+    "timeout": "timeout", "request_timeout": "timeout",
+}
+
 
 def provider_reason(error, status=None):
     """Only called with a provider error or the CLI's terminal error, never a transcript."""
     if isinstance(error, dict):
-        fields = (error.get("code"), error.get("type"), error.get("message"))
-        error = " ".join(field for field in fields if isinstance(field, str))
-    text = error.lower().replace("_", " ") if isinstance(error, str) else ""
-    if status in (401, 403) or re.search(r"\b401\b|unauthorized|(?:incorrect|invalid) api key|authentication", text):
+        for field in ("code", "type"):
+            code = error.get(field)
+            if isinstance(code, str) and code in ERROR_CODES:
+                return ERROR_CODES[code]
+        error = error.get("message")
+    if status in (401, 403):
         return "auth"
+    if status in (408, 504):
+        return "timeout"
+    # A 429 can mean either exhausted quota or a temporary rate limit.
+    text = error.lower().replace("_", " ") if isinstance(error, str) else ""
     if re.search(r"quota|usage limit|billing hard limit|out of credits", text):
         return "quota"
-    if status == 429 or re.search(r"\b429\b|rate limit|too many requests", text):
+    if status == 429 or re.search(r"(?:status|http|api error)[: ]+429\b|rate limit|too many requests", text):
         return "rate_limit"
-    if status in (408, 504) or re.search(r"timed? out|timeout", text):
+    if re.search(r"(?:status|http|api error)[: ]+401\b|unauthorized|(?:incorrect|invalid) api key|authentication", text):
+        return "auth"
+    if re.search(r"timed? out|timeout", text):
         return "timeout"
     return "error"
 

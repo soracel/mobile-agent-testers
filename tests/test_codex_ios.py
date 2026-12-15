@@ -176,10 +176,8 @@ class IOSExploration(codex_mobile.Exploration):
 
     def test_only_terminal_errors_can_explain_a_failed_cli_exit(self):
         self.answer["report"] += " API Error: 401, insufficient_quota."
-        self.tree(1, [dict(type="Application", AXLabel="private Invalid API key",
-                           frame=dict(x=0, y=0, width=375, height=667))])
-        cli = self.bin / "codex"
-        original = cli.read_text()
+        label = dict(type="StaticText", AXLabel="private Invalid API key", frame=dict(x=0, y=0, width=100, height=30))
+        self.tree(1, [dict(type="Application", children=[label], frame=dict(x=0, y=0, width=375, height=667))])
         for terminal, code, reason in [
             (dict(type="turn.failed", error={"message": "private unexpected status 401 Unauthorized"}), 1, "auth"),
             (dict(type="turn.failed", error={"code": "insufficient_quota"}), 0, "quota"),
@@ -189,10 +187,9 @@ class IOSExploration(codex_mobile.Exploration):
             (dict(type="turn.completed", usage={"input_tokens": 12}), 1, "error"),
         ]:
             with self.subTest(terminal=terminal):
-                executable(cli, original.replace('emit("turn.completed", usage={"input_tokens": 12})',
-                                                 f'print(json.dumps({terminal!r}))')
-                           + f'\nprint("private Invalid API key", file=sys.stderr)\nsys.exit({code})\n')
+                self.cli = dict(terminal=terminal, exit_status=code)
                 self.explore()
+                self.assertIn("private Invalid API key", self.requests()[-1]["input"][-1]["output"][0]["text"])
                 result = self.assert_incomplete()
                 self.assertEqual(result["reason"], reason)
                 self.assertEqual(result["exit_status"], code)

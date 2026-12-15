@@ -1,9 +1,8 @@
 """Says how a persona run ended, without printing anything it wrote.
 
-The workflow's logs are public, so this reads results/agent-output.json and
-results/agent-errors.txt (both encrypted later with the rest of the results)
-and only prints a status: finished, out of actions, usage limit, refused token
-or key, no API credit, rate limit, overloaded API, or no output.
+The workflow's logs are public. Only fixed statuses, counters and recovery
+guidance can be printed. Codex records its outcome in agent-output.json.
+Only the legacy Claude reader looks for provider errors in agent-errors.txt.
 
 On GitHub Actions (GITHUB_ACTIONS=true) it adds an annotation for each problem,
 shown on the run page, and one row to the job summary. Elsewhere, like in
@@ -11,6 +10,7 @@ scripts/collect.sh, it prints one plain line.
 Usage: python3 scripts/agent_status.py <agent-output.json> <agent-errors.txt> <persona>"""
 import json, os, re, sys
 from pathlib import Path
+from typing import NamedTuple, Optional
 
 from codex_runner.reports import read_findings
 
@@ -84,7 +84,18 @@ def codex_status(data):
     return (problem if problem in PROBLEMS else "incomplete"), details
 
 
+class CodexResult(NamedTuple):
+    persona: str
+    findings: Optional[dict]
+    outcome: tuple[str, dict]
+
+
 def collected_codex(root, record):
+    if not isinstance(record, dict) or record.get("agent") != "codex":
+        # A lost status file must not send a Codex transcript through the Claude reader.
+        if (root / "agent-events.jsonl").is_file():
+            return CodexResult(root.parent.name, None, ("incomplete", {}))
+        return None
     persona = record.get("persona", root.parent.name)
     if not isinstance(persona, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", persona):
         persona = root.parent.name
@@ -94,7 +105,7 @@ def collected_codex(root, record):
         findings = read_findings(root / persona)
         if findings is None:
             status = "incomplete"
-    return persona, findings, (status, details)
+    return CodexResult(persona, findings, (status, details))
 
 
 def classify(output_path, errors_path):
@@ -107,10 +118,12 @@ def classify(output_path, errors_path):
     if isinstance(data, list):   # some versions print every message: the result comes last
         data = next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
     details = {}
-    if isinstance(data, dict) and data.get("agent") == "codex":
-        root = Path(output_path).parent
-        if root.name == "results":
-            return collected_codex(root, data)[2]
+    root = Path(output_path).parent
+    if root.name == "results":
+        result = collected_codex(root, data)
+        if result:
+            return result.outcome
+    elif isinstance(data, dict) and data.get("agent") == "codex":
         return codex_status(data)
     if isinstance(data, dict):
         for key in ("num_turns", "total_cost_usd"):

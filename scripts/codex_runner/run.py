@@ -77,7 +77,7 @@ def finish(session, code, failure):
     if code is not None and not session.started and (failure or code):
         raise RestrictionError("the required MCP server and allowed tools") from failure
     status = dict(agent="codex", model=session.model, persona=session.folder.name,
-                  exit_status=code, status="incomplete", actions=session.actions)
+                  exit_status=code, status="incomplete", actions=session.performed_actions)
     try:
         events = [json.loads(line) for line in (RESULTS / "agent-events.jsonl").read_bytes().splitlines()]
     except (OSError, ValueError):

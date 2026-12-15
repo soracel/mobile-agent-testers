@@ -33,8 +33,11 @@ for key in "$OUT"/enc/*/*.key.bin; do
   fi
   tar xzf "$tgz" -C "$OUT/$name"
   rm -f "$tgz"
-  # no agent-output.json: no agent ran (map=robot, the map maker with no model)
-  [ -f "$OUT/$name/results/agent-output.json" ] && python3 -c "" 2>/dev/null && python3 "$(dirname "$0")/agent_status.py" "$OUT/$name/results/agent-output.json" "$OUT/$name/results/agent-errors.txt" "$name" || true
+  # A partial Codex run may have events only. Model-free runs have neither file.
+  results="$OUT/$name/results"
+  if [ -f "$results/agent-output.json" ] || [ -f "$results/agent-events.jsonl" ]; then
+    python3 -c "" 2>/dev/null && python3 "$(dirname "$0")/agent_status.py" "$results/agent-output.json" "$results/agent-errors.txt" "$name" || true
+  fi
 done
 echo "Decrypted into $OUT"
 if python3 -c "" 2>/dev/null; then   # Windows without Python: the results are there, only the summary is skipped

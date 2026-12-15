@@ -9,11 +9,18 @@ def record(**properties):
 
 TEXT = {"type": "string"}
 SEVERITY = {"type": "string", "enum": ["blocker", "major", "minor", "cosmetic"]}
+SCREENS = {"type": "array", "items": TEXT}
+SCORE = {"type": "integer"}
+LINK = re.compile(r"\[([0-9]{2,})\]\(\1\.png\)")
+
+
+def issues(screens):
+    issue = record(title=TEXT, screen=TEXT, screens=screens, severity=SEVERITY)
+    return {"type": "array", "items": issue}
 
 
 def schema(screens, **extra):
-    issue = record(title=TEXT, screen=TEXT, screens=screens, severity=SEVERITY)
-    findings = record(score={"type": "integer"}, issues={"type": "array", "items": issue})
+    findings = record(score=SCORE, issues=issues(screens))
     return record(report=TEXT, screens=screens, findings=findings, **extra)
 
 
@@ -38,31 +45,42 @@ def check_evidence(result):
         raise ValueError("inline evidence")
 
 
+def has_capture(folder, number):
+    if not re.fullmatch(r"[0-9]{2,}", number):
+        return False
+    # Collection also runs without Pillow. Check the PNG header and final chunk
+    # so a placeholder or truncated capture cannot stand in for the screenshot.
+    with (folder / f"{number}.png").open("rb") as image:
+        if image.read(16) != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR":
+            return False
+        image.seek(-12, 2)
+        return image.read() == b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+
+
 def read_findings(folder):
     """Check that a collected result still has its report and the evidence it cites."""
     try:
         report = (folder / "report.md").read_text(encoding="utf-8")
         data = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
-        if not report.strip() or not isinstance(data, dict):
+        narrative = LINK.sub("", report).strip()
+        if not narrative or not isinstance(data, dict):
             return None
-        screens = {"type": "array", "items": TEXT}
-        fields = schema(screens)["properties"]["findings"]["properties"]
-        if not valid(data.get("issues"), fields["issues"]):
-            return None
+        fields = dict(issues=issues(SCREENS))
+        if "reproduced" not in data or "score" in data:
+            fields["score"] = SCORE
         if "reproduced" in data:
-            if data["reproduced"] not in ("yes", "no", "unclear") or not valid(data.get("note"), TEXT):
-                return None
-            evidence = data.get("evidence")
-        else:
-            if not valid(data.get("score"), fields["score"]):
-                return None
-            evidence = re.findall(r"\[([0-9]+)\]\(\1\.png\)", report)
-        if not evidence or not valid(evidence, screens):
+            fields.update(reproduced=dict(type="string", enum=["yes", "no", "unclear"]), note=TEXT, evidence=SCREENS)
+        if not valid(data, record(**fields)):
             return None
-        for numbers in [evidence, *(issue["screens"] for issue in data["issues"])]:
-            if not numbers or any(not re.fullmatch(r"[0-9]{2,}", n)
-                                  or not (folder / f"{n}.png").stat().st_size for n in numbers):
-                return None
+        check_evidence(dict(report=narrative, findings=data))
+        captures = set(LINK.findall(report))
+        if not data.get("evidence", captures):
+            return None
+        captures.update(data.get("evidence", []))
+        for issue in data["issues"]:
+            captures.update(issue["screens"])
+        if not all(has_capture(folder, n) for n in captures):
+            return None
         return data
     except (OSError, ValueError):
         return None

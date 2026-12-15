@@ -201,6 +201,13 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         self.assertFalse(any(" shell input " in line for line in self.commands))
         self.assertNotIn('"tool": "tap"', (self.results / "agent-events.jsonl").read_text())
 
+    def test_a_proposed_tap_does_not_count_if_the_cli_exits_before_dispatch(self):
+        self.calls.append(("tap", dict(x=800, y=1500)))
+        self.cli["stop_before"] = "tap"
+        self.explore()
+        self.assertFalse(any(" shell input " in line for line in self.commands))
+        self.assertEqual(self.assert_incomplete()["actions"], 0)
+
     def test_invalid_setup_or_budgets_stop_before_a_session(self):
         for bad in [dict(ANDROID_SERIAL="physical"), dict(CODEX_MAX_ACTIONS="0"),
                     dict(CODEX_TIMEOUT_MINUTES="1.5"), dict(OPENAI_API_KEY="")]:
@@ -214,7 +221,7 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
 """))
         self.calls += [("tap", dict(x=800, y=1500)), ("back", {})]
         self.explore()
-        self.assert_incomplete()
+        self.assertEqual(self.assert_incomplete()["actions"], 1)
         self.assertTrue((self.folder / "01.xml").exists())
         self.assertFalse(any(" KEYCODE_BACK" in line for line in self.commands))
 
