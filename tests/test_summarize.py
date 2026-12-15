@@ -52,6 +52,19 @@ class Summary(unittest.TestCase):
         write_run(self.tmp.name, {"olga": "{not json"})
         self.assertEqual(len(summarize.load(self.tmp.name)[0]), 5)
 
+    def test_an_incomplete_run_alone_does_not_look_like_a_clean_test(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_run(d, {"anna": FINDINGS["anna"]})
+            root = Path(d, "anna", "results")
+            (root / "agent-output.json").write_text(json.dumps(
+                dict(agent="codex", status="incomplete", reason="quota", exit_status=1)))
+            result = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+        self.assertIn("anna: incomplete (quota exhausted)", result)
+        self.assertIn("0 complete, 1 incomplete", result)
+        for misleading in ("0 reports", "no issues", "average score", "Send button cut"):
+            self.assertNotIn(misleading, result)
+
     def test_identical_titles_merge_whatever_the_case(self):
         groups = summarize.group_by_title(self.findings)
         self.assertEqual(sorted(len(g["ids"]) for g in groups), [1, 2, 2])
@@ -225,6 +238,29 @@ class Reproduction(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("Reproduced on 0 of 1 devices", out.stdout)
         self.assertTrue(out.stdout.endswith("Nothing else.\n"))
+
+    def test_only_evidenced_codex_verdicts_count_even_if_partial_files_survive(self):
+        with tempfile.TemporaryDirectory() as d:
+            verdict = dict(reproduced="no", note="All tabs opened.", evidence=["01"], issues=[])
+            write_run(d, {"anna": verdict, "malik": dict(verdict, evidence=["02"]), "olga": verdict,
+                          "grace": verdict, "kenji": dict(verdict, issues="none")})
+            for persona in ("anna", "malik", "olga", "grace", "kenji"):
+                root = Path(d, persona, "results")
+                result = dict(agent="codex", persona=persona, exit_status=0, status="complete",
+                              terminal_event="turn.completed", actions=3)
+                if persona == "olga":
+                    result.update(exit_status=None, status="incomplete", reason="timeout")
+                (root / "agent-output.json").write_text(json.dumps(result))
+                (root / persona / "report.md").write_text("  " if persona == "grace" else "Reproduced: no")
+                (root / persona / "01.png").write_bytes(b"screen")
+            output = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+        self.assertIn("1 complete, 4 incomplete. 1 completed with no issues", output)
+        self.assertIn("not reproduced on 1", output)
+        self.assertIn("| no | anna |", output)
+        self.assertIn("olga: incomplete (timed out)", output)
+        for persona in ("malik", "grace", "kenji"):
+            self.assertIn(f"{persona}: incomplete", output)
 
 
 

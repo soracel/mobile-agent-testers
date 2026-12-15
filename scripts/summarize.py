@@ -18,6 +18,8 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
+import agent_status
+
 ORDER = {"blocker": 0, "major": 1, "minor": 2, "cosmetic": 3}
 RESULTS = ("yes", "unclear", "no")   # answers of briefs/reproduce.md, in table order
 GOALS = ("yes", "partly", "no")      # goal_reached of briefs/improve.md
@@ -51,15 +53,51 @@ Reports (id. [persona, severity, screen] title):
 """
 
 
+def read_object(path):
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def persona_runs(run_dir):
+    """Include incomplete Codex runs even if the runner never wrote findings."""
+    for root in sorted(Path(run_dir).glob("*/results")):
+        record = read_object(root / "agent-output.json")
+        if record and record.get("agent") == "codex":
+            yield agent_status.collected_codex(root, record)
+        else:
+            for path in sorted(root.glob("*/findings.json")):
+                yield path.parent.name, read_object(path), None
+
+
 def per_persona(run_dir):
-    """(persona, content of its findings.json) for each persona of a collected run."""
-    for f in sorted(Path(run_dir).glob("*/results/*/findings.json")):
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+    """(persona, content of its findings.json) for each usable result."""
+    for persona, data, _ in persona_runs(run_dir):
+        if data is not None:
+            yield persona, data
+
+
+def render_outcomes(run_dir):
+    lines = []
+    complete = clean = 0
+    for persona, data, outcome in persona_runs(run_dir):
+        if outcome is None:
             continue
-        if isinstance(data, dict):
-            yield f.parent.name, data
+        if outcome[0] == "finished":
+            complete += 1
+            if data and data.get("issues") == []:
+                clean += 1
+        lines.append(f"- {persona}: {agent_status.describe(*outcome)}")
+    if not lines:
+        return []
+    counts = f"{complete} complete, {len(lines) - complete} incomplete."
+    if complete:
+        counts += f" {clean} completed with no issues."
+    else:
+        counts += " Check the saved diagnostics before retrying."
+    return ["## Codex persona runs", "", counts, "", *lines, ""]
 
 
 def number(x):
@@ -255,7 +293,7 @@ def cell(s):
     return str(s).replace("|", "\\|").replace("\n", " ")
 
 
-def render(findings, scores, groups, by_claude, repro=None, walk=None):
+def render(findings, scores, groups, by_claude, repro=None, walk=None, outcomes=None):
     by_id = {f["id"]: f for f in findings}
     rows = []
     for g in groups:
@@ -267,6 +305,14 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
     rows.sort(key=lambda r: (ORDER.get(r["sev"], 9), -len(r["personas"]), r["title"].lower()))
     personas = sorted({f["persona"] for f in findings})
     lines, reproduced = ["# Agent test summary", ""], bool(repro and repro[0])
+    if outcomes:
+        lines += outcomes
+        if not (findings or reproduced or walk):
+            if scores:
+                lines += [f"Average score {sum(scores) / len(scores):.1f}/10.", ""]
+            if credit():
+                lines.append(credit())
+            return "\n".join(lines) + "\n"
     if reproduced:
         lines += render_reproduction(*repro)
     if walk:
@@ -320,7 +366,7 @@ def main():
     findings, scores = load(sys.argv[1])
     groups = group_with_claude(findings)
     print(render(findings, scores, groups or group_by_title(findings), groups is not None,
-                 load_reproduction(sys.argv[1]), load_walkthrough(sys.argv[1])), end="")
+                 load_reproduction(sys.argv[1]), load_walkthrough(sys.argv[1]), render_outcomes(sys.argv[1])), end="")
 
 
 if __name__ == "__main__":

@@ -2,10 +2,36 @@
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import re
 import secrets
 from typing import Optional
 
 from .session import require
+
+
+def provider_reason(error, status=None):
+    """Only called with a provider error or the CLI's terminal error, never a transcript."""
+    if isinstance(error, dict):
+        fields = (error.get("code"), error.get("type"), error.get("message"))
+        error = " ".join(field for field in fields if isinstance(field, str))
+    text = error.lower().replace("_", " ") if isinstance(error, str) else ""
+    if status in (401, 403) or re.search(r"\b401\b|unauthorized|(?:incorrect|invalid) api key|authentication", text):
+        return "auth"
+    if re.search(r"quota|usage limit|billing hard limit|out of credits", text):
+        return "quota"
+    if status == 429 or re.search(r"\b429\b|rate limit|too many requests", text):
+        return "rate_limit"
+    if status in (408, 504) or re.search(r"timed? out|timeout", text):
+        return "timeout"
+    return "error"
+
+
+class ProviderError(RuntimeError):
+    """Keep the cause at the gate. The CLI sees only a generic rejection."""
+
+    def __init__(self, status, error):
+        self.reason = provider_reason(error, status)
+        super().__init__(f"model HTTP {status} ({self.reason})")
 
 
 def complete(request, headers, schema, api_key):
@@ -26,12 +52,21 @@ def complete(request, headers, schema, api_key):
         connection.request("POST", path, json.dumps(request),
                            {**auth, "Content-Type": "application/json", "Accept": "text/event-stream"})
         response = connection.getresponse()
-        require(response.status == 200, f"model HTTP {response.status}")
+        if response.status != 200:
+            try:
+                body = json.loads(response.read())
+            except ValueError:
+                body = None
+            raise ProviderError(response.status, body.get("error") if isinstance(body, dict) else None)
         items = []
         for line in response:
             if not line.startswith(b"data: "):
                 continue
             event = json.loads(line[6:])
+            if event["type"] == "response.failed":
+                raise ProviderError(response.status, event["response"].get("error"))
+            if event["type"] == "error":
+                raise ProviderError(response.status, event.get("error", event))
             if event["type"] == "response.output_item.done" and event["item"]["type"] != "reasoning":
                 items.append(event["item"])
             if event["type"] == "response.completed":

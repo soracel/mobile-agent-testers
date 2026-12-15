@@ -78,7 +78,7 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertEqual(image["image_url"], "data:image/png;base64," + base64.b64encode(data).decode())
         self.assertIn(self.answer["report"], (self.folder / "report.md").read_text())
         self.assertEqual(json.loads((self.folder / "findings.json").read_text()), self.answer["findings"])
-        self.assertEqual(self.collected_status(), "sven: finished (0 actions)")
+        self.assertEqual(self.collected_status(), "sven: finished (0 actions, 12 input tokens)")
         self.assertIn("private device diagnostic", (self.results / "device.log").read_text())
         self.assertIn("private CLI diagnostic", (self.results / "agent-errors.txt").read_text())
 
@@ -108,7 +108,7 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertEqual(self.commands.count(f"xcrun simctl launch {UDID} com.example.shop"), 2)
         self.assertIn("[03](03.png)", (self.folder / "report.md").read_text())
         self.assertEqual(json.loads((self.folder / "findings.json").read_text()), self.answer["findings"])
-        self.assertEqual(self.collected_status(), "sven: finished (7 actions)")
+        self.assertEqual(self.collected_status(), "sven: finished (7 actions, 12 input tokens)")
 
     def test_losing_the_accessibility_tree_after_a_tap_stops_further_actions(self):
         self.tree(2, [])
@@ -173,6 +173,31 @@ class IOSExploration(codex_mobile.Exploration):
         self.explore()
         self.assertEqual(self.assert_incomplete()["exit_status"], 0)
         self.assertIn("incomplete", self.collected_status())
+
+    def test_only_terminal_errors_can_explain_a_failed_cli_exit(self):
+        self.answer["report"] += " API Error: 401, insufficient_quota."
+        self.tree(1, [dict(type="Application", AXLabel="private Invalid API key",
+                           frame=dict(x=0, y=0, width=375, height=667))])
+        cli = self.bin / "codex"
+        original = cli.read_text()
+        for terminal, code, reason in [
+            (dict(type="turn.failed", error={"message": "private unexpected status 401 Unauthorized"}), 1, "auth"),
+            (dict(type="turn.failed", error={"code": "insufficient_quota"}), 0, "quota"),
+            (dict(type="error", message="private 429 Too Many Requests"), 1, "rate_limit"),
+            (dict(type="turn.failed", error={"message": "Request timed out"}), 1, "timeout"),
+            (dict(type="turn.failed", error={"message": "Request rejected"}), 1, "error"),
+            (dict(type="turn.completed", usage={"input_tokens": 12}), 1, "error"),
+        ]:
+            with self.subTest(terminal=terminal):
+                executable(cli, original.replace('emit("turn.completed", usage={"input_tokens": 12})',
+                                                 f'print(json.dumps({terminal!r}))')
+                           + f'\nprint("private Invalid API key", file=sys.stderr)\nsys.exit({code})\n')
+                self.explore()
+                result = self.assert_incomplete()
+                self.assertEqual(result["reason"], reason)
+                self.assertEqual(result["exit_status"], code)
+                self.assertIn("private report", (self.results / "agent-events.jsonl").read_text())
+                self.assertNotIn("private", self.collected_status())
 
     def test_unreadable_bundle_metadata_cannot_launch_a_different_installed_app(self):
         (self.work / "app/Shop.app/Info.plist").write_bytes(b"invalid")

@@ -52,8 +52,9 @@ class Exploration(unittest.TestCase):
         shutil.copy(FIXTURES / "provider.py", self.work / "sitecustomize.py")
         self.calls: list[tuple[str, dict]] = [("screen", {})]
         self.probes: dict = {}
-        self.answer = dict(report="## private report\nAccount creation blocked at launch.", screens=["01"],
-                           findings=dict(score=4, issues=[]))
+        self.answer: dict = dict(report="## private report\nAccount creation blocked at launch.", screens=["01"],
+                                 findings=dict(score=4, issues=[]))
+        self.provider_error: dict = {}
 
     def screens(self, count, raw: tuple[int, int], resized: tuple[int, int]):
         for n in range(1, count + 1):
@@ -91,7 +92,8 @@ class open:
         (self.work / "device.log").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
-        (self.work / "plan.json").write_text(json.dumps(dict(calls=self.calls, answer=self.answer, probes=self.probes)))
+        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error)
+        (self.work / "plan.json").write_text(json.dumps(plan))
         proc = subprocess.run(["bash", f"scripts/{self.platform}/run_agent.sh"], cwd=self.work, env=env,
                               text=True, capture_output=True, timeout=30)
         self.public = proc.stdout + proc.stderr
@@ -123,7 +125,7 @@ class open:
         self.assertEqual(len(images), count)
 
     def assert_incomplete(self):
-        self.assertIn("::warning::", self.public)
+        self.assertIn("::warning", self.public)
         self.assertIn("incomplete", self.public)
         for filename in ("report.md", "findings.json"):
             self.assertFalse((self.folder / filename).exists())
@@ -137,6 +139,25 @@ class open:
         self.explore(expected_exit=1)
         self.assertFalse((self.work / "device.log").exists())
         self.assertFalse((self.work / "sessions").exists())
+
+    def test_actions_and_collection_report_only_known_token_counts_and_ignore_app_errors(self):
+        cli = self.bin / "codex"
+        executable(cli, cli.read_text().replace('usage={"input_tokens": 12}', '''usage={
+            "input_tokens": 1785, "cached_input_tokens": 0, "output_tokens": 235,
+            "reasoning_output_tokens": 70, "cache_write_input_tokens": -1,
+            "total_tokens": True, "num_turns": 17, "total_cost_usd": 22, "private": 42}'''))
+        self.answer["report"] += " API Error: 401. Insufficient quota."
+        self.calls.append(("type", {"text": "private API Error: 429"}))
+        summary = self.work / "job.md"
+        self.explore(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))
+        result = json.loads((self.results / "agent-output.json").read_text())
+        self.assertEqual(result["usage"], dict(input_tokens=1785, cached_input_tokens=0,
+                                               output_tokens=235, reasoning_output_tokens=70))
+        line = (f"{self.persona}: finished (1 action, 1785 input tokens, 0 cached input tokens, "
+                "235 output tokens, 70 reasoning output tokens)")
+        self.assertEqual(self.collected_status(), line)
+        self.assertEqual(summary.read_text().strip(), "Agent " + line)
+        self.assertIn(line, self.public)
 
     def test_invalid_report_findings_or_references_never_publish_either_file(self):
         issue = dict(title="Broken", severity="major", screen="Home", screens=["01"])

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import secrets
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -13,10 +14,11 @@ import traceback
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
+import agent_status  # noqa: E402
 from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
 from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
-from codex_runner.gate import gate  # noqa: E402
+from codex_runner.gate import ProviderError, gate, provider_reason  # noqa: E402
 from codex_runner.session import RestrictionError, require  # noqa: E402
 
 RESULTS = Path("results")
@@ -56,27 +58,50 @@ def execute(args, work, env, session, server, minutes):
     return proc.returncode
 
 
+def runtime_failure(code, failure, terminal):
+    if code is None or isinstance(failure, (TimeoutError, socket.timeout)):
+        return "timeout"
+    if isinstance(failure, ProviderError):
+        # The gate returns a generic 400 to the CLI even for quota and auth errors.
+        return failure.reason
+    if failure:
+        return "error"
+    if terminal.get("type") in ("turn.failed", "error"):
+        return provider_reason(terminal.get("error", terminal))
+    if code:
+        return "error"
+    return None
+
+
 def finish(session, code, failure):
     if code is not None and not session.started and (failure or code):
         raise RestrictionError("the required MCP server and allowed tools") from failure
-    status = dict(agent="codex", model=session.model, exit_status=code, status="incomplete",
-                  actions=session.actions)
-    if code is None:
-        status["reason"] = "timeout"
-        print("::warning::Codex exploration timed out and is incomplete.")
+    status = dict(agent="codex", model=session.model, persona=session.folder.name,
+                  exit_status=code, status="incomplete", actions=session.actions)
+    try:
+        events = [json.loads(line) for line in (RESULTS / "agent-events.jsonl").read_bytes().splitlines()]
+    except (OSError, ValueError):
+        # A killed process can leave a partial line. Keep the original file for collection.
+        events = []
+    terminal = events[-1] if events and isinstance(events[-1], dict) else {}
+    if terminal.get("type") in ("turn.completed", "turn.failed", "error"):
+        status["terminal_event"] = terminal["type"]
+        status["usage"] = agent_status.token_usage(terminal.get("usage"))
+    reason = runtime_failure(code, failure, terminal)
+    if reason:
+        status["reason"] = reason
+        if failure:
+            traceback.print_exception(type(failure), failure, failure.__traceback__)
     else:
         try:
-            if failure:
-                raise failure
-            events = [json.loads(line) for line in (RESULTS / "agent-events.jsonl").read_bytes().splitlines()]
             session.finish(code, events)
             status["status"] = "complete"
         except Exception:
+            status["reason"] = "invalid_result"
             traceback.print_exc()
-            print("::warning::Codex exploration incomplete. Check the saved results and diagnostics.")
-        else:
-            print(f"Codex exploration complete ({status['actions']} actions).")
-    (RESULTS / "agent-output.json").write_text(json.dumps(status) + "\n")
+    output = RESULTS / "agent-output.json"
+    output.write_text(json.dumps(status) + "\n")
+    agent_status.publish(session.folder.name, *agent_status.codex_status(status), runner=True)
 
 
 def run(settings):

@@ -1,13 +1,17 @@
 """Offline Android persona runs through the real shell, gate and stdio MCP server."""
 import base64
 import json
+import os
 from pathlib import Path
+import shutil
 import struct
 import sys
+import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_mobile  # noqa: E402
 from codex_mobile import executable  # noqa: E402
+from test_results_pipeline import FAKE_GH, new_key, run  # noqa: E402
 
 ADB = """#!/bin/sh
 echo "$ANDROID_SERIAL $*" >> "$HOME/device.log"
@@ -76,8 +80,8 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         self.assertIn("[01](01.png)", (self.folder / "report.md").read_text())
         self.assertEqual(json.loads((self.folder / "findings.json").read_text()), self.answer["findings"])
         self.assertIn("private CLI diagnostic", (self.results / "agent-errors.txt").read_text())
-        self.assertIn("complete", self.public)
-        self.assertEqual(self.collected_status(), "anna: finished (0 actions)")
+        self.assertIn("finished", self.public)
+        self.assertEqual(self.collected_status(), "anna: finished (0 actions, 12 input tokens)")
 
     def test_actions_return_new_captures_and_use_real_pixels_on_the_assigned_emulator(self):
         self.calls += [("tap", {"x": 800, "y": 1500}), ("type", {"text": "private text; id"}),
@@ -112,6 +116,69 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
                 self.assertEqual(self.assert_incomplete()["exit_status"], 0)
                 self.assertIn("incomplete", self.collected_status())
                 self.assertIn("private report", (self.results / "agent-events.jsonl").read_text())
+
+    def test_provider_failures_have_distinct_private_records_and_safe_actions_guidance(self):
+        for http, code, reason, label, hint in [
+            (401, None, "auth", "authentication rejected", "OPENAI_API_KEY"),
+            (429, "insufficient_quota", "quota", "quota exhausted", "billing"),
+            (429, "rate_limit_exceeded", "rate_limit", "rate limited", "Retry"),
+            (200, "insufficient_quota", "quota", "quota exhausted", "billing"),
+            (504, None, "timeout", "timed out", "time"),
+            (500, None, "error", "runtime error", "diagnostics"),
+        ]:
+            with self.subTest(http=http, code=code):
+                self.provider_error = dict(status=http, code=code)
+                summary = self.work / "job.md"
+                summary.write_text("")
+                self.explore(GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(summary))
+                status = self.assert_incomplete()
+                self.assertEqual(status["reason"], reason)
+                self.assertNotEqual(status["exit_status"], 0)
+                self.assertTrue((self.folder / "01.png").exists())
+                self.assertIn(hint, self.public)
+                line = f"anna: incomplete ({label})"
+                self.assertIn(line, self.collected_status())
+                self.assertIn(line, summary.read_text())
+                self.assertNotIn("private", summary.read_text() + self.collected_status() + json.dumps(status))
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_encrypted_collection_preserves_actions_outcomes_and_partial_diagnostics(self):
+        key = new_key(self.work / "key.pem")
+        run(["openssl", "pkey", "-in", key, "-pubout", "-out", self.work / "results_public.pem"])
+        artifacts = self.work / "artifacts"
+        artifacts.mkdir()
+        job = self.work / "job.md"
+        self.calls.append(("type", {"text": "private typed data"}))
+        for persona, screens in [("anna", ["01"]), ("malik", ["99"])]:
+            self.answer["screens"] = screens
+            self.explore(PERSONA=persona, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(job))
+            encrypted = run(["bash", "scripts/encrypt_results.sh", persona], cwd=self.work)
+            self.assertNotIn("private", encrypted.stdout + encrypted.stderr)
+            upload = artifacts / f"results-{persona}"
+            (self.work / "results.enc").rename(upload)
+            self.assertCountEqual([p.name for p in upload.iterdir()], [f"{persona}.key.bin", f"{persona}.tgz.enc"])
+            for ciphertext in upload.iterdir():
+                self.assertNotIn(b"private", ciphertext.read_bytes())
+            self.results.rename(self.work / f"original-{persona}")
+
+        executable(self.bin / "gh", FAKE_GH)
+        out = self.work / "collected"
+        env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_ARTIFACTS=str(artifacts), HOME=str(self.work))
+        collected = run(["bash", "scripts/collect.sh", "123", key, out], cwd=self.work, env=env)
+        self.assertNotIn("private", collected.stdout + collected.stderr + job.read_text())
+        summary = (out / "SUMMARY.md").read_text()
+        for persona, outcome in [("anna", "finished"), ("malik", "incomplete")]:
+            line = f"{persona}: {outcome} (1 action, 12 input tokens)"
+            self.assertIn(line, job.read_text())
+            self.assertIn(line, collected.stdout)
+            self.assertIn(line, summary)
+            for file in ["agent-output.json", "agent-events.jsonl", "agent-errors.txt", f"{persona}/02.png"]:
+                self.assertEqual((out / persona / "results" / file).read_bytes(),
+                                 (self.work / f"original-{persona}" / file).read_bytes())
+        self.assertIn("1 complete, 1 incomplete", summary)
+        self.assertIn("1 completed with no issues", summary)
+        self.assertIn("private typed data", (out / "malik/results/agent-events.jsonl").read_text())
+        self.assertFalse((out / "malik/results/malik/findings.json").exists())
 
     def test_server_denies_unassigned_devices_paths_bad_gestures_and_actions_past_cap(self):
         self.calls.append(("back", {}))

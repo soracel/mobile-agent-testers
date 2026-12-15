@@ -38,6 +38,36 @@ def check_evidence(result):
         raise ValueError("inline evidence")
 
 
+def read_findings(folder):
+    """Check that a collected result still has its report and the evidence it cites."""
+    try:
+        report = (folder / "report.md").read_text(encoding="utf-8")
+        data = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
+        if not report.strip() or not isinstance(data, dict):
+            return None
+        screens = {"type": "array", "items": TEXT}
+        fields = schema(screens)["properties"]["findings"]["properties"]
+        if not valid(data.get("issues"), fields["issues"]):
+            return None
+        if "reproduced" in data:
+            if data["reproduced"] not in ("yes", "no", "unclear") or not valid(data.get("note"), TEXT):
+                return None
+            evidence = data.get("evidence")
+        else:
+            if not valid(data.get("score"), fields["score"]):
+                return None
+            evidence = re.findall(r"\[([0-9]+)\]\(\1\.png\)", report)
+        if not evidence or not valid(evidence, screens):
+            return None
+        for numbers in [evidence, *(issue["screens"] for issue in data["issues"])]:
+            if not numbers or any(not re.fullmatch(r"[0-9]{2,}", n)
+                                  or not (folder / f"{n}.png").stat().st_size for n in numbers):
+                return None
+        return data
+    except (OSError, ValueError):
+        return None
+
+
 def write_reports(folder, result):
     """Only previously verified capture numbers become Markdown links."""
     def links(numbers):
