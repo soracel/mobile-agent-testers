@@ -8,12 +8,19 @@ import sys
 
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
-from local_tools import check_host, probe
+from local_tools import check_host, probe, read_text
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVACY = """Local results stay in plaintext under runs/ (Git-ignored). No artifacts are uploaded.
 During a run the model receives screenshots, visible text, the persona, device details,
 the brief and any bug report. Local host blocking is off by default."""
+
+
+class LocalParser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse includes arbitrary values (even whole build commands) in errors.
+        self.print_usage(sys.stderr)
+        self.exit(2, "Invalid check arguments. See python3 scripts/local.py check --help.\n")
 
 
 def select(personas, platform, raw, errors):
@@ -23,9 +30,9 @@ def select(personas, platform, raw, errors):
     if ids == ["all"]:
         return [p for p in personas.values() if p["platform"] == platform]
     selected = []
-    for pid in ids:
+    for position, pid in enumerate(ids, 1):
         if pid not in personas:
-            errors.append(f"Unknown persona {pid}. Choose from the {platform} list in personas.json.")
+            errors.append(f"Unknown persona at position {position} in --{platform}. Choose from personas.json.")
         elif personas[pid]["platform"] != platform:
             errors.append(f"{pid} belongs to {personas[pid]['platform']}. Remove it from --{platform}.")
         else:
@@ -50,15 +57,6 @@ def check_codex(model, errors):
         errors.append("Install Codex CLI and use codex login to sign in with ChatGPT. API billing is disabled.")
 
 
-def read_text(path):
-    try:
-        if path and path.is_file():
-            return path.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
-        pass
-    return ""
-
-
 def check_brief(brief, report, errors):
     if report is not None and brief == ROOT / "AGENT_BRIEF.md":
         brief = ROOT / "briefs/reproduce.md"
@@ -75,7 +73,7 @@ def check_brief(brief, report, errors):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog=PRIVACY)
+    parser = LocalParser(description=__doc__, epilog=PRIVACY, allow_abbrev=False)
     parser.add_argument("command", choices=["check"])
     parser.add_argument("--android", action="append", default=[], help="Android IDs, comma-separated, all or none")
     parser.add_argument("--ios", action="append", default=[], help="iOS IDs, comma-separated, all or none")

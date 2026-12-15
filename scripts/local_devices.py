@@ -1,15 +1,12 @@
 """Read installed device inventories without creating an emulator or simulator."""
 import json
-import os
-from pathlib import Path
 import shutil
 
-from local_tools import probe, require
+from local_tools import android_sdk, installed, probe, require
 
 
 def android_devices(personas, errors):
-    sdk = Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or
-               Path.home() / "Library/Android/sdk")
+    sdk = android_sdk()
     for tool, pattern in (("adb", "platform-tools/adb"), ("emulator", "emulator/emulator"),
                           ("aapt2", "build-tools/*/aapt2")):
         if not shutil.which(tool) and not any(shutil.which(str(path)) for path in sdk.glob(pattern)):
@@ -23,8 +20,9 @@ def android_devices(personas, errors):
         profile, api = device["profile"], device["android_api"]
         if inventory is not None and profile not in inventory.splitlines():
             errors.append(f"{pid}: missing profile {profile}. Check avdmanager list device -c.")
-        image = sdk / f"system-images/android-{api}/google_apis/arm64-v8a/system.img"
-        if not image.is_file() or not os.access(image, os.R_OK) or not image.stat().st_size:
+        images = sdk / f"system-images/android-{api}"
+        if not any(installed(images / tag / "arm64-v8a/system.img")
+                   for tag in ("google_apis", "default", "google_apis_playstore")):
             errors.append(f"{pid}: install system-images;android-{api};google_apis;arm64-v8a in SDK Manager.")
         print(f"  {pid}: {profile}, Android API {api}")
 

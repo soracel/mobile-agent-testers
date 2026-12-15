@@ -45,22 +45,29 @@ class LocalCheck(unittest.TestCase):
         self.image = self.home / "sdk/system-images/android-34/google_apis/arm64-v8a/system.img"
         self.image.parent.mkdir(parents=True)
         self.image.write_bytes(b"system")
+        self.compile_sdk = self.home / "sdk/platforms/android-36/android.jar"
+        self.compile_sdk.parent.mkdir(parents=True)
+        self.compile_sdk.write_bytes(b"android")
         self.ios(runtime("18.4.1", "iPhone 16", "iPhone 16 Pro"))
 
-    def tool(self, name, args=None, output="", status=0, stderr=False):
+    def tool(self, name, args=None, output="", status=0, stderr=False, extra=None):
         path = self.bin / name
         body = "#!/bin/sh\n"
         body += ('if [ -n "$OPENAI_API_KEY$CODEX_API_KEY$CODEX_ACCESS_TOKEN$ANTHROPIC_API_KEY" ]; '
                  'then echo "credential leaked to $0" >> "$HOME/unexpected"; fi\n')
-        if args is not None:
+        commands = {} if args is None else {args: output}
+        commands.update(extra or {})
+        for args, output in commands.items():
             body += f'if [ "$*" = {shlex.quote(args)} ]; then\n'
             body += f'  echo {shlex.quote(output)} {" >&2" if stderr else ""}\n  exit {status}\nfi\n'
         body += 'echo "$0 $*" >> "$HOME/unexpected"\nexit 1\n'
         path.write_text(body)
         path.chmod(0o755)
 
-    def ios(self, *runtimes):
-        self.tool("xcrun", "simctl list -j runtimes", json.dumps({"runtimes": runtimes}))
+    def ios(self, *runtimes, binary_platform="IOSSIMULATOR"):
+        self.tool("xcrun", "simctl list -j runtimes", json.dumps({"runtimes": runtimes}),
+                  extra={f"vtool -arch arm64 -show-build {self.home}/Demo.app/Demo":
+                         f"cmd LC_BUILD_VERSION\n platform {binary_platform}"})
 
     def check(self, *args, model="codex:test-model", success=False):
         result = subprocess.run([sys.executable, str(ROOT / "scripts/local.py"), "check",
@@ -88,7 +95,7 @@ class LocalCheck(unittest.TestCase):
                  runtime("18.3", "iPhone 16", available=False),
                  runtime("18.2", "iPhone 16", available=True) | {"supportedArchitectures": ["x86_64"]})
         output = self.check("--android", "clara,missing,malik,layla", "--ios", "tom,anna,yuki")
-        for detail in ("clara", "missing", "tom", "anna", "pixel_6", "android-34", "arm64-v8a",
+        for detail in ("clara", "position 2 in --android", "tom", "anna", "pixel_6", "android-34", "arm64-v8a",
                        "android-33", "yuki", "iOS 18", "iPhone 16", "Xcode", "SDK Manager"):
             self.assertIn(detail, output)
 
@@ -170,6 +177,11 @@ class LocalCheck(unittest.TestCase):
                                                        "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
                                                        "CFBundleExecutable": "Demo"}))
         (app / "Demo").write_bytes(b"simulator executable")
+        self.assertIn("--ios-app-path", self.check(*args))
+        (app / "Demo").chmod(0o755)
+        self.ios(runtime("18.1", "iPhone 16"), binary_platform="IOS")
+        self.assertIn("--ios-app-path", self.check(*args))
+        self.ios(runtime("18.1", "iPhone 16"))
         self.check(*args, success=True)
 
     def test_custom_build_needs_project_relative_output_and_is_never_run(self):
@@ -183,10 +195,11 @@ class LocalCheck(unittest.TestCase):
         self.check(*args, "--apk-path", "out/debug.apk", "--ios-app-path", "out/Sim.app", success=True)
 
     def test_demo_checks_both_build_toolchains_before_building(self):
-        for tool in ("node", "npm", "npx", "javac", "xcodebuild", "pod"):
+        tools = ("node", "npm", "npx", "javac", "xcodebuild", "pod")
+        for tool in tools:
             (self.bin / tool).unlink()
         output = self.check("--android", "malik", "--ios", "yuki")
-        for tool in ("node", "npm", "npx", "javac", "xcodebuild", "pod"):
+        for tool in tools:
             self.assertIn(tool, output)
 
     def test_automatic_native_build_requires_the_selected_projects(self):
@@ -263,3 +276,41 @@ class LocalCheck(unittest.TestCase):
         self.assertIn("at least one", output)
         self.assertIn("codex:<model-id>", output)
         self.assertIn("codex:<model-id>", self.check("--android", "malik", model="codex"))
+
+    def test_invalid_command_lines_do_not_echo_private_arguments(self):
+        typo = self.check("--ios", "yuki", "--ios-buid", "build --token=SECRET")
+        self.assertNotIn("SECRET", typo)
+        self.assertIn("--help", typo)
+        invalid = self.check("--ios", "yuki,token=SECRET")
+        self.assertNotIn("SECRET", invalid)
+        self.assertIn("--ios", invalid)
+
+    def test_missing_project_still_reports_platform_toolchains_and_compile_sdk(self):
+        self.compile_sdk.unlink()
+        for name in ("java", "javac", "xcodebuild"):
+            (self.bin / name).unlink()
+        output = self.check("--android", "malik", "--ios", "yuki", "--app-dir", "absent")
+        for detail in ("--app-dir", "java", "javac", "xcodebuild", "SDK Platform"):
+            self.assertIn(detail, output)
+
+    def test_exact_api_also_accepts_a_standard_arm64_play_store_image(self):
+        play = self.image.parents[2] / "google_apis_playstore/arm64-v8a/system.img"
+        play.parent.mkdir(parents=True)
+        self.image.rename(play)
+        self.check("--android", "malik", success=True)
+
+    def test_malformed_plist_cannot_hide_other_diagnostics(self):
+        app = self.home / "Demo.app"
+        app.mkdir()
+        (app / "Info.plist").write_text("<plist><dict><key>date</key><date>bad</date></dict></plist>")
+        output = self.check("--ios", "yuki", "--ios-app-path", "Demo.app", "--android", "anna")
+        self.assertIn("android-30", output)
+        self.assertIn("--ios-app-path", output)
+
+    def test_installed_maui_workload_does_not_supply_a_missing_project_target(self):
+        (self.home / "Demo.csproj").write_text(
+            "<UseMaui>true</UseMaui><TargetFramework>net10.0-android</TargetFramework>")
+        self.tool("dotnet", "workload list", "maui 10.0.0")
+        output = self.check("--app-dir", str(self.home), "--ios", "yuki")
+        self.assertIn("-ios", output)
+        self.assertIn(".csproj", output)

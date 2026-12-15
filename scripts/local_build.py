@@ -2,10 +2,10 @@
 import os
 from pathlib import Path
 import plistlib
-from xml.parsers.expat import ExpatError
+import re
 import zipfile
 
-from local_tools import probe, require
+from local_tools import android_sdk, installed, probe, read_text, require
 
 DETECT = Path(__file__).resolve().parent / "build/detect.sh"
 
@@ -21,14 +21,22 @@ def prebuilt(path, platform):
                 return "AndroidManifest.xml" in names and (not abis or "arm64-v8a" in abis)
         if path.suffix != ".app" or not path.is_dir():
             return False
-        info = plistlib.loads((path / "Info.plist").read_bytes())
+        try:
+            info = plistlib.loads((path / "Info.plist").read_bytes())
+        except Exception:
+            # plistlib can propagate arbitrary XML or field conversion errors, including AttributeError.
+            return False
         if not isinstance(info, dict) or not info.get("CFBundleIdentifier"):
             return False
         binary = info.get("CFBundleExecutable", "")
-        return (binary == Path(binary).name
-                and "iPhoneSimulator" in info.get("CFBundleSupportedPlatforms", [])
-                and (path / binary).is_file())
-    except (OSError, ValueError, TypeError, zipfile.BadZipFile, plistlib.InvalidFileException, ExpatError):
+        if binary != Path(binary).name or "iPhoneSimulator" not in info.get("CFBundleSupportedPlatforms", []):
+            return False
+        executable = (path / binary).absolute()
+        if not installed(executable) or not os.access(executable, os.X_OK):
+            return False
+        build = probe("xcrun", "vtool", "-arch", "arm64", "-show-build", str(executable))
+        return any(line.split() == ["platform", "IOSSIMULATOR"] for line in (build or "").splitlines())
+    except (OSError, ValueError, TypeError, zipfile.BadZipFile):
         return False
 
 
@@ -51,8 +59,14 @@ def check_builds(args, android, ios, errors):
             needs_project = True
             automatic.append(platform)
         elif not prebuilt(path, platform):
-            kind = "arm64-compatible Android APK" if platform == "android" else "iOS Simulator .app"
+            kind = "arm64-compatible Android APK" if platform == "android" else "arm64 iOS Simulator .app"
             errors.append(f"Supply a readable prebuilt {kind} with {flag}.")
+    if "android" in automatic:
+        require(["java", "javac"], errors, "Install a JDK and add these tools to PATH")
+        if not any(installed(p) for p in android_sdk().glob("platforms/android-*/android.jar")):
+            errors.append("Install the project's Android SDK Platform in SDK Manager for compilation.")
+    if "ios" in automatic:
+        require(["xcodebuild"], errors, "Select Xcode and add to PATH")
     if needs_project and not (args.app_dir.is_dir() and os.access(args.app_dir, os.R_OK | os.X_OK)):
         errors.append("Set --app-dir to a readable project directory.")
     elif automatic:
@@ -65,6 +79,7 @@ def check_automatic(project, platforms, errors):
         errors.append("Check Bash and project access for scripts/build/detect.sh.")
         return
     tools: set[str] = set()
+    needs_native_project = framework in ("native", "kmp", "react-native", "capacitor")
     if framework in ("expo", "react-native", "capacitor", "nativescript"):
         tools.update(("node", "npm"))
         if not (project / "package.json").is_file():
@@ -78,29 +93,30 @@ def check_automatic(project, platforms, errors):
     if framework == "maui":
         inventory = probe("dotnet", "workload", "list", cwd=project)
         workloads = {line.split()[0] for line in (inventory or "").splitlines() if line.strip()}
+        projects = "\n".join(read_text(path) for path in project.glob("*.csproj"))
         for platform in platforms:
+            if not re.search(rf"net[0-9.]+-{platform}", projects):
+                errors.append(f"Include a net<version>-{platform} target in the MAUI .csproj file.")
             if "maui" not in workloads and f"maui-{platform}" not in workloads:
                 errors.append(f"Check dotnet workload list and install the maui-{platform} workload.")
-    if "android" in platforms:
-        tools.update(("java", "javac"))
-        if framework in ("native", "kmp", "react-native", "capacitor"):
-            wrappers = ["android/gradlew"]
-            if framework in ("native", "kmp"):
-                wrappers.append("gradlew")
-            if not any((project / p).is_file() for p in wrappers):
-                errors.append(f"Include {' or '.join(wrappers)} for Android or set --android-build.")
+    if "android" in platforms and needs_native_project:
+        wrappers = ["android/gradlew"]
+        if framework in ("native", "kmp"):
+            wrappers.append("gradlew")
+        if not any((project / p).is_file() for p in wrappers):
+            errors.append(f"Include {' or '.join(wrappers)} for Android or set --android-build.")
     if "ios" in platforms:
-        tools.add("xcodebuild")
         if framework in ("expo", "react-native", "flutter", "nativescript") or any(
             (project / p).is_file() for p in ("Podfile", "ios/Podfile", "ios/App/Podfile")
         ):
             tools.add("pod")
-        if framework in ("native", "kmp", "react-native", "capacitor"):
+        if needs_native_project:
             folder = project / {"react-native": "ios", "capacitor": "ios/App"}.get(framework, ".")
             patterns = ["*.xcodeproj", "*.xcworkspace", "*/*.xcodeproj", "*/*.xcworkspace"]
             if framework == "kmp":
                 patterns.append("*/*/*.xcodeproj")
-                tools.update(("java", "javac"))
+                if "android" not in platforms:
+                    tools.update(("java", "javac"))
             if not any(path.is_dir() for pattern in patterns for path in folder.glob(pattern)):
                 errors.append("Include an iOS .xcodeproj or .xcworkspace in the project or set --ios-build.")
     require(sorted(tools), errors, f"Install or add these {framework} tools to PATH")

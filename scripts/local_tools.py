@@ -7,6 +7,27 @@ import subprocess
 from typing import Optional
 
 
+def android_sdk() -> Path:
+    return Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or
+                Path.home() / "Library/Android/sdk")
+
+
+def read_text(path):
+    try:
+        if path and path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError):
+        pass
+    return ""
+
+
+def installed(path: Path) -> bool:
+    try:
+        return path.is_file() and os.access(path, os.R_OK) and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def check_host(errors):
     if probe("uname", "-sm") != "Darwin arm64":
         errors.append("Run in a native arm64 terminal on Apple Silicon macOS.")

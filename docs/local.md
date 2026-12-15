@@ -25,7 +25,9 @@ It cannot verify model access or quota, or prove that an app will build or run.
   (`avdmanager`), platform tools (`adb`), build tools (`aapt2`) and the emulator.
   Set `ANDROID_HOME` if the SDK is outside `~/Library/Android/sdk`.
   Check the exact profile ID with `avdmanager list device -c`. Use SDK Manager
-  to install the Google APIs arm64-v8a image for the persona's exact API level.
+  to install an arm64-v8a image for the persona's exact API level (Google
+  APIs, default Android or Google Play). For automatic builds also install
+  the project's SDK Platform. Its version can differ from the emulator's.
 - **iOS** needs Xcode with `xcrun simctl`, AXe (`axe`) and a Simulator runtime
   supporting the exact model. Any installed patch within the requested iOS
   major version qualifies. Check runtimes in Xcode Settings.
@@ -40,7 +42,7 @@ skipped. A missing match stops the entire selection.
 | --- | --- |
 | No project options | The bundled Expo demo. Have Node, npm and npx available, plus a JDK for Android and Xcode with CocoaPods for iOS. |
 | `--app-dir DIR` | A trusted local project. The [framework detector](../scripts/build/detect.sh) selects the tools and project files to check for each platform. |
-| `--apk-path FILE` or `--ios-app-path DIR` | A prebuilt APK or Simulator `.app` relative to the current directory or at an absolute path. Checks basic package structure and skips source build tools for that platform. |
+| `--apk-path FILE` or `--ios-app-path DIR` | A prebuilt APK or Simulator `.app` relative to the current directory or at an absolute path. Checks package structure, looks for arm64 support in APKs with native libraries and uses Xcode's `vtool` to verify the arm64 Simulator executable. Skips source build tools for that platform. |
 | `--android-build COMMAND` or `--ios-build COMMAND` | A trusted custom command paired with the corresponding output option above. Give a project-relative output path. The command and its dependencies stay untested. |
 | `--brief FILE` | Defaults to [exploration](../AGENT_BRIEF.md). Use [improvement](../briefs/improve.md), [reproduction](../briefs/reproduce.md) or a UTF-8 custom brief referencing `AGENT_BRIEF.md` or both `report.md` and `findings.json`. Mapping and repair are unsupported. |
 | `--bug-report FILE` | A nonempty local UTF-8 file of reproduction steps. Required for reproduction. Supplying it with the default brief selects reproduction. |
