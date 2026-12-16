@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import signal
 import socket
@@ -16,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import agent_status  # noqa: E402
 from codex_runner.briefs import select_brief  # noqa: E402
-from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
+from codex_runner.cli import VERSION, command, pinned_cli, valid_model_id  # noqa: E402
 from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
 from codex_runner.gate import ProviderError, gate, provider_reason  # noqa: E402
@@ -106,7 +105,7 @@ def run(settings):
     key = os.environ.pop("OPENAI_API_KEY", "")
     require(key.strip(), "OPENAI_API_KEY")
     model = os.environ.get("MODEL", "")
-    require(model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model), "codex:<model-id>")
+    require(valid_model_id(model), "codex:<model-id>")
     selected = select_brief(Path(os.environ["BRIEF"]))
     platform = os.environ["MOBILE_PLATFORM"]
     persona, = [p for p in json.loads(Path("personas.json").read_text(encoding="utf-8"))

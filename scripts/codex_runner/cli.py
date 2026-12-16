@@ -1,6 +1,7 @@
 """Pinned Codex launcher shared by the live proof and mobile testers."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,11 @@ DISABLE = """apps plugins shell_tool shell_snapshot view_image multi_agent_v2
 tool_search_always_defer_mcp_tools mcp_lazy_stdio_startup image_generation
 computer_use browser_use in_app_browser hooks goals sleep_tool tool_search
 code_mode code_mode_only""".split()
+
+
+def valid_model_id(model):
+    """An unprefixed Codex model ID, as passed to the CLI and recorded in results."""
+    return isinstance(model, str) and model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model) is not None
 
 
 def pinned_cli(env):

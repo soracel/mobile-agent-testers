@@ -281,9 +281,10 @@ class open:
         self.assertNotIn("private", collected.stdout + collected.stderr + self.job.read_text())
         return out, collected.stdout, (out / "SUMMARY.md").read_text()
 
-    def dispatch(self, bug_report="", **credentials):
+    def dispatch(self, bug_report="", *, overrides=None, **credentials):
         inputs = dict(model="codex:gpt-5.5", android_personas="anna", ios_personas="sven", block_hosts="")
         inputs["bug_report"] = bug_report
+        inputs.update(overrides or {})
         limits = dict(CODEX_MAX_ACTIONS="1", CODEX_TIMEOUT_MINUTES="7")
         request = dict(inputs=inputs, vars=limits, credentials=credentials)
         result = run(["node", "tests/test_workflow.mjs", "--dispatch"], cwd=ROOT, input=json.dumps(request))

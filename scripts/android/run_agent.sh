@@ -4,6 +4,8 @@
 # installs the app and hands the emulator to the selected agent. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
+# Only the kept-trace runner needs the secret containing all traces' typed values.
+export -n REPLAY_PARAMS
 source scripts/codex_runner/setup.sh android || exit 1
 if [ "${AGENT:-}" = codex ]; then
   ANDROID_SERIAL=${ANDROID_SERIAL:-$(adb get-serialno)}
@@ -112,7 +114,7 @@ if [ -n "${REPLAY_TRACES:-}" ]; then
     source scripts/mobile_agent.sh || exit 1
     replay=(with_claude_credentials "${replay[@]}")
   fi
-  "${replay[@]}" "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
+  REPLAY_PARAMS="${REPLAY_PARAMS:-}" "${replay[@]}" "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
     --times "${REPLAY_TIMES:-20}" --closed-group "${REPLAY_CLOSED_GROUP:-}" --apk app.apk --repair "${REPAIR_N:-0}" || true   # never fails the run
   echo "Replays finished, $(find "results/$PERSONA" -type f | wc -l) files"
   exit 0
