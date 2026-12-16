@@ -14,9 +14,13 @@ in `runs/<run-id>/<persona>/results/<persona>/` after collection.
   entered on the device. The trace uses those parameter names even when the
   tester taps a matching value on screen. **Never commit the parameter file.**
 
-Keep `actions.tsv`, screenshots, XML trees, agent events and replay diagnostics
-private. They can contain the entered text. Review app labels and persona
-details in the trace before sharing it. Use synthetic data during exploration.
+The compiler checks tap targets, persona profiles and goals against the
+entered values. It recognizes changes in case and spacing. For one or two
+characters it matches whole tokens so an entry like `a` leaves unrelated
+targets such as `app:id/password` intact. Review the trace before sharing
+it because the app can reformat values or display other private data.
+Use synthetic data and keep `actions.tsv`, screenshots, XML trees, agent
+events and replay diagnostics private.
 
 The [adb wrapper](../scripts/android/shim/adb) records taps. When several
 taps follow one screenshot, it saves a fresh tree (`tree-N.xml`) before
