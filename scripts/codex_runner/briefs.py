@@ -21,19 +21,25 @@ def alternate_output(text: str) -> bool:
     # Inspect requests for deliverables, including Markdown lists. An in-app
     # task like "return to the PDF viewer" does not request a PDF report.
     plain = re.sub(r"[`*'\"~]", "", text.lower()).replace("results/<persona>/", "")
-    for clause in re.split(r"(?<=[.!?])\s+|\n\s*\n", plain):
+    for clause in re.split(r"(?<=[.!?])\s+", plain):
         if re.search(r"\b(?:skip|omit|instead of|do not write)\s+(?:report\.md|findings\.json)\b", clause):
             return True
-        directive = re.search(r"\b(?:write|save|return(?!\s+to\b)|outputs?|produce|deliverables?)\b", clause)
+        directive = re.search(r"\b(?:write|save|return(?!\s+to\b)|outputs?|produce|submit|deliverables?)\b", clause)
         if not directive:
             continue
         output = clause[directive.end():]
-        if re.search(r"\b(?:csv|tsv|xml|html|pdf|ya?ml|jsonl|txt)\b|(?:^|\s)(?:/|\.\./)", output):
+        if re.search(r"(?:^|\s)(?:/|\.\./)", output):
             return True
         if re.search(r"\b(?:json|markdown|plain text)[ -]only\b|\bonly (?:json|markdown|plain text)\b", output):
             return True
-        files = set(re.findall(r"[\w./-]+\.(?:md|json)\b", output))
+        files = set(re.findall(r"[\w./-]+\.(?:md|json|csv|tsv|xml|html|pdf|ya?ml|jsonl|txt)\b", output))
         if files - OUTPUTS or (files and "only" in output and files != OUTPUTS):
+            return True
+        # "Save a PDF to Favorites" describes an app action. Require an
+        # explicit report or format cue for ambiguous save/submit instructions.
+        if directive[0] in ("save", "submit") and not re.search(r"\b(?:as|format|only|report|results?|findings)\b", output):
+            continue
+        if re.search(r"\b(?:csv|tsv|xml|html|pdf|ya?ml|jsonl|txt)\b", output):
             return True
     return False
 

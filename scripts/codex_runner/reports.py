@@ -93,14 +93,24 @@ def heading(data):
 
 def report_body(report, data):
     # The model may repeat the brief's headings. Never count them as a narrative.
-    for label, value in heading_fields(data).items():
-        pattern = re.compile(rf"^[ \t]*{label}:[ \t]*(\S+)", re.I | re.M)
-        if any(given.lower() != value for given in pattern.findall(report)):
+    fields = {k.lower(): v for k, v in heading_fields(data).items()}
+    body = []
+    for line in report.splitlines():
+        plain = line.strip().strip("#").translate(str.maketrans("", "", "*_`"))
+        label, colon, value = plain.partition(":")
+        key = label.strip().lower()
+        if not colon or key not in fields:
+            body.append(line)
+            continue
+        parts = value.split(maxsplit=1)
+        if not parts or parts[0].rstrip(".,").lower() != fields[key]:
             raise ValueError("conflicting report heading")
-        report = pattern.sub("", report)
-    if not report.strip():
+        if len(parts) > 1:
+            body.append(parts[1])
+    narrative = "\n".join(body).strip()
+    if not narrative:
         raise ValueError("missing report body")
-    return report.strip()
+    return narrative
 
 
 def evidence_lines(data):

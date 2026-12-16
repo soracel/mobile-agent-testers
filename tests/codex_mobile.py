@@ -205,6 +205,8 @@ class open:
         result = dict(reproduced="no", evidence=["01"], issues=[])
         cases: list[tuple[str, dict]] = [
             ("Reproduced: no", dict(note="Search worked")),
+            ("## Reproduced: no", dict(note="Search worked")),
+            ("**Reproduced:** yes\nSearch crashed", dict(note="Search worked")),
             ("Search worked", {}), ("Search worked", dict(note="OK", evidence=[])),
             ("Search worked", dict(note="OK", evidence=["02"])),
             ("Reproduced: yes\nSearch crashed", dict(note="Search worked")),
