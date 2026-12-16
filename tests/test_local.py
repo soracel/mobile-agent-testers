@@ -133,7 +133,8 @@ class LocalCheck(unittest.TestCase):
     def test_custom_brief_must_keep_the_standard_report(self):
         custom = self.home / "custom.md"
         args = ("--android", "malik", "--brief", str(custom))
-        for content in (None, "", "SECRET Write only result.csv", (ROOT / "briefs/map.md").read_text(),
+        for content in (None, "", "SECRET Write only result.csv", "Follow AGENT_BRIEF.md but save only SECRET.csv",
+                        "Follow AGENT_BRIEF.md but write results/private/report.md", (ROOT / "briefs/map.md").read_text(),
                         (ROOT / "briefs/repair.md").read_text()):
             if content is not None:
                 custom.write_text(content)

@@ -63,9 +63,10 @@ the repository name before pasting a credential at the hidden prompt.
 - **Codex** — Choose **3** for an OpenAI API key. No Claude account is required.
   On an already configured fork, run `gh secret set OPENAI_API_KEY -R OWNER/REPO`
   and paste the key when prompted. This keeps your results key intact.
-  For Android and iOS exploration, pass `-f 'model=codex:<model-id>'` on
+  For Android and iOS, pass `-f 'model=codex:<model-id>'` on
   every dispatch. Replace `<model-id>` with a bundled model your API project
   can use. Each tester gets 40 device actions and 20 minutes by default.
+  [Explore, request improvements, reproduce a bug or use a custom brief](docs/configuration.md#codex-briefs).
   [Choose a model, change the limits and recover incomplete runs](docs/configuration.md#codex-in-github-actions).
 - **Claude Code** — Choose **1** for a subscription token or **2** for an Anthropic
   API key. Omitting `model` runs Claude Code with `sonnet`.

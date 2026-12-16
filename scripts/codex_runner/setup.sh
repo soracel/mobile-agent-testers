@@ -17,7 +17,7 @@ if [ "${AGENT:-}" = codex ]; then
     echo "::error::Set the OPENAI_API_KEY secret for Codex"; exit 1
   fi
   if [ "${MAP:-none}" != none ] || [ -n "${REPLAY_TRACES:-}${LLM_BASE_URL:-}" ] || [[ ! "$PERSONA" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    echo "::error::Codex requires a mobile exploration without a provider override"; exit 1
+    echo "::error::Codex requires a mobile mission without a provider override"; exit 1
   fi
   # Keep all setup and device diagnostics private. Only the runner reports
   # status on the original stdout.
@@ -29,7 +29,7 @@ elif [ "${AGENT:-}" = claude ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ -z "${LL
   echo "::error::Set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY for Claude Code"; exit 1
 fi
 
-# Claude's existing setup is best effort. A restricted exploration must not
+# Claude's existing setup is best effort. A restricted mission must not
 # report on stale settings or a previously installed app after a failure.
 setup_failed() {
   if [ "${AGENT:-}" = codex ]; then exit 1; fi

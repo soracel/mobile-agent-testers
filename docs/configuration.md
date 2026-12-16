@@ -4,10 +4,9 @@ English · [简体中文](../i18n/zh-CN/docs/configuration.md) · [日本語](..
 
 ## Codex in GitHub Actions
 
-Use Codex for Android and iOS exploration, together or separately. Keep
-`brief=AGENT_BRIEF.md` and leave `bug_report` empty. Improvement, reproduction
-and custom briefs currently require Claude Code. The workflow checks the
-selection before either build and never switches agent CLIs on failure.
+Use Codex for [exploration, walkthroughs, bug reproduction and custom missions](#codex-briefs)
+on Android and iOS, together or separately. The workflow checks the selection
+before either build and never switches agent CLIs on failure.
 
 **New repository.** In your testers checkout, sign in with `gh auth login`.
 Run `./setup.sh` in Bash or `.\setup.ps1` in PowerShell. Check the repository
@@ -58,6 +57,47 @@ Your OpenAI API account pays for usage separately from ChatGPT. Keep personal
 ChatGPT login files off GitHub. The selected model receives screenshots,
 visible text, persona and device details, the brief and any bug report.
 Use test data and review [privacy and result storage](../PRIVACY.md).
+
+### Codex briefs
+
+Add one of these options to the dispatch command above. Each persona uses
+the same restricted device tools and receives a numbered screenshot and
+visible elements at launch and after every device action.
+
+| Mission | Dispatch option | What to look for in the private summary |
+|---|---|---|
+| [Explore](../AGENT_BRIEF.md) | Leave both inputs at their defaults | Score out of 10 and issues by severity. An empty issue list is valid. |
+| [Walk through the persona's goal](../briefs/improve.md) | `-f brief=briefs/improve.md` | **Walkthrough** shows `yes`, `partly` or `no`, the verified action count and score. **Improvements** lists up to seven suggestions per persona with impact, area, screen, reason and screenshot numbers. |
+| [Reproduce one bug](../briefs/reproduce.md) | `-f 'bug_report=owner/repo#123'` | **Reproduction** shows each verdict, evidence and a note. Other issues go in the ordinary issue table. |
+| [Focus on a feature](../briefs/ankidroid.md) | `-f brief=briefs/ankidroid.md` | The custom goal uses exploration's score and issues. |
+
+For reproduction, supply an issue reference, GitHub issue URL or plain steps in
+`bug_report`. Keep the default brief or select `briefs/reproduce.md`. The tester
+treats the report as untrusted data and tries only the steps inside the app.
+`yes` means the same symptom appeared, `no` means every step worked as expected,
+and `unclear` means a step was blocked or the symptom differed. Open the cited
+screenshots to check what happened at the decisive step.
+
+To run a custom mission, commit a UTF-8 Markdown file under `briefs/` in your
+testers fork. For example, save this as `briefs/search.md` and pass
+`-f brief=briefs/search.md`.
+
+> Follow AGENT_BRIEF.md. Focus on searching for an item, clearing the search
+> and trying a query with no matches. Describe how you recovered.
+
+Reference `AGENT_BRIEF.md` or explicitly keep both `report.md` and
+`findings.json`. Leave `bug_report` empty. Planning rejects symlinks,
+paths outside the brief directory, mapping, repair and known alternate output
+formats. A custom mission cannot grant new tools, change the schema or choose
+where files are written.
+
+The runner writes both files under `results/PERSONA/`. Every report needs
+a nonempty narrative and at least one captured screenshot. Each issue,
+improvement and reproduction verdict needs its own reference to observed
+screens. A documented blocked goal, a negative verdict or a blocked step
+can **complete** a persona run. Missing fields, an incorrect action count
+or an unknown screenshot make the run **incomplete**, even after a successful
+agent exit. Check the [recovery steps](#collect-and-recover) before retrying.
 
 ### Limits per Codex persona
 

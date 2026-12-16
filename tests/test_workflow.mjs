@@ -97,6 +97,7 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
       steps.profile = { outputs: { profile: matrix.profile } }
       const active = job.steps.filter(enabled)
       const agent = active.find(step => step.env?.MODEL)
+      const bug = active.find(step => step.name === 'Bug report to reproduce')
       const boot = active.find(step => step.id === 'emulator')
       if (platform === 'android') {
         assert.ok(boot && active.indexOf(boot) < active.indexOf(agent), 'boot before the credentialed command')
@@ -109,6 +110,7 @@ function dispatch(overrides, vars = {}, credentials = secrets) {
           assert.deepEqual(credentialValues(resolve(step.env)), [], step.name)
       }
       testers[matrix.persona] = {
+        bug: bug && { env: resolve(bug.env), run: expand(bug.run) },
         boot: boot && { env: { ...env, ...resolve(boot.env) }, run: boot.run },
         keys: credentialValues(resolve(agent.env)),
         encrypt: expand(encrypt.run), artifact: expand(upload.with.name), path: expand(upload.with.path),
@@ -157,6 +159,22 @@ function checkSelections() {
     assert.deepEqual(tester.installs, ['@openai/codex@0.177.1'])
   }
 
+  for (const [inputs, brief] of [
+    [{ brief: 'briefs/improve.md' }, 'briefs/improve.md'],
+    [{ brief: 'briefs/ankidroid.md' }, 'briefs/ankidroid.md'],
+    [{ bug_report: 'private bug' }, 'briefs/reproduce.md'],
+    [{ brief: './AGENT_BRIEF.md', bug_report: 'private bug' }, 'briefs/reproduce.md'],
+    [{ brief: 'briefs/reproduce.md', bug_report: 'owner/repo#123' }, 'briefs/reproduce.md']
+  ]) {
+    const plan = dispatch({ model: 'codex:gpt-5.5', ...inputs })
+    assert.deepEqual(plan.started, mobile, plan.error)
+    for (const tester of Object.values(plan.testers)) {
+      assert.equal(tester.env.BRIEF, brief)
+      assert.equal(tester.env.AGENT, 'codex')
+      assert.deepEqual(tester.keys, ['private-key'])
+    }
+  }
+
   const limits = { CODEX_MAX_ACTIONS: '1', CODEX_TIMEOUT_MINUTES: '7' }
   for (const { env } of Object.values(dispatch({ model: 'codex:gpt-5.5' }, limits).testers)) {
     assert.equal(env.CODEX_MAX_ACTIONS, '1')
@@ -175,8 +193,9 @@ function checkSelections() {
     [{ map: 'robot+agent' }, /set map/],
     [{ replay_traces: 'traces/demo-app', repair: '3, public' }, /clear repair/],
     [{ brief: 'briefs/map.md' }, /change brief/],
-    [{ brief: 'briefs/improve.md' }, /AGENT_BRIEF.md/],
-    [{ bug_report: 'private bug' }, /clear bug_report/],
+    [{ brief: 'briefs/reproduce.md' }, /bug_report/],
+    [{ brief: 'briefs/improve.md', bug_report: 'private bug' }, /clear bug_report/],
+    [{ brief: 'briefs/../README.md' }, /brief/],
     [{ llm_base_url: 'https://example.org' }, /clear llm_base_url/],
   ]) {
     const plan = dispatch({ model: 'codex:Example', ...inputs })

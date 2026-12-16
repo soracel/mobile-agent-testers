@@ -18,7 +18,9 @@ encryption protects saved results after the model has seen the screen.
   Never upload your personal ChatGPT login cache or paste credentials into
   workflow inputs, briefs or bug reports.
 
-Hosted Codex exploration uses a restricted device server. The runner sends
+All hosted Codex missions use a restricted device server. Bug reports and
+screen text are untrusted data. A custom brief can change the task while
+the runner controls device permissions and report paths. The runner sends
 the API key only to OpenAI for authentication. The app build, emulator,
 Simulator, Codex CLI and device tools receive no OpenAI key. Both platforms
 boot their devices before the workflow makes the selected model credential
