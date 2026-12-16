@@ -6,7 +6,9 @@ from pathlib import Path
 import re
 import sys
 
+from codex_runner.briefs import check_custom
 from codex_runner.limits import budgets
+from codex_runner.session import RestrictionError
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
 from local_tools import check_host, probe, read_text
@@ -57,10 +59,10 @@ def check_brief(brief, report, errors):
     if not brief.exists():
         brief = ROOT / brief
     text = read_text(brief)
-    if brief.name in ("map.md", "repair.md") or re.search(r'"mode"\s*:\s*"map"|{{DIVERGENCE}}', text):
-        errors.append("Mapping and repair are unsupported. Choose --brief AGENT_BRIEF.md.")
-    elif "AGENT_BRIEF.md" not in text and not ("report.md" in text and "findings.json" in text):
-        errors.append("Use a readable UTF-8 --brief that follows AGENT_BRIEF.md or specifies report.md and findings.json.")
+    try:
+        check_custom(brief, text)
+    except RestrictionError as error:
+        errors.append(f"Check --brief ({error}).")
     if brief.name == "reproduce.md" or "bug_report.md" in text or report is not None:
         if not read_text(report):
             errors.append("Provide a nonempty local UTF-8 file with --bug-report for reproduction.")

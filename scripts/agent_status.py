@@ -104,7 +104,7 @@ def collected_codex(root, record):
     status, details = codex_status(record)
     findings = None
     if status == "finished":
-        findings = read_findings(root / persona)
+        findings = read_findings(root / persona, record.get("mission"), details.get("actions"))
         if findings is None:
             status = "incomplete"
     return CodexResult(persona, findings, (status, details))

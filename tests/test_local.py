@@ -133,7 +133,11 @@ class LocalCheck(unittest.TestCase):
     def test_custom_brief_must_keep_the_standard_report(self):
         custom = self.home / "custom.md"
         args = ("--android", "malik", "--brief", str(custom))
-        for content in (None, "", "SECRET Write only result.csv", (ROOT / "briefs/map.md").read_text(),
+        for content in (None, "", "SECRET Write only result.csv", "Follow AGENT_BRIEF.md but save only SECRET.csv",
+                        "Follow AGENT_BRIEF.md. Write only report.md.",
+                        "Follow AGENT_BRIEF.md.\n## Output:\n\n- `results.csv`",
+                        "Follow AGENT_BRIEF.md. Submit only results.csv.",
+                        "Follow AGENT_BRIEF.md but write results/private/report.md", (ROOT / "briefs/map.md").read_text(),
                         (ROOT / "briefs/repair.md").read_text()):
             if content is not None:
                 custom.write_text(content)
@@ -142,6 +146,11 @@ class LocalCheck(unittest.TestCase):
             self.assertNotIn("SECRET", output)
         custom.write_text("Follow AGENT_BRIEF.md. Focus on the settings screen.")
         self.check(*args, success=True)
+
+    def test_custom_mission_can_exercise_an_in_app_file_viewer(self):
+        custom = self.home / "viewer.md"
+        custom.write_text("Follow AGENT_BRIEF.md. Return to the PDF viewer and test search. Save a PDF to Favorites.")
+        self.check("--ios", "yuki", "--brief", str(custom), success=True)
 
     def test_mac_and_device_tool_failures_are_listed_together(self):
         self.tool("uname", "-sm", "Darwin x86_64")

@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile exploration"
+        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile tests"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -320,12 +320,16 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      - name: Bug report to reproduce
+      # Read the dispatch event inside the step. GitHub logs the step's env and run text.
+      - &mobile-bug
+        name: Bug report to reproduce
         if: inputs.bug_report != ''
         env:
-          BUG_REPORT: ${{ inputs.bug_report }}
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
-        run: bash scripts/bug_report.sh
+        run: |
+          BUG_REPORT=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["inputs"]["bug_report"])' < "$GITHUB_EVENT_PATH")
+          export BUG_REPORT
+          bash scripts/bug_report.sh
 
       # Optional: Explore-Compile-Replay compiles the path of the agent to a Maestro flow,
       # replayed once the agent is done (scripts/ecr_replay.py), or replays the traces kept
@@ -381,7 +385,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          BRIEF: &mobile-brief ${{ inputs.bug_report != '' && (env.AGENT == 'codex' || inputs.brief == 'AGENT_BRIEF.md') && 'briefs/reproduce.md' || inputs.brief }}
           MODEL: ${{ env.AGENT != 'none' && fromJSON(needs.plan.outputs.model_json) || '' }}
           CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
           CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}
@@ -491,12 +495,7 @@ jobs:
           done
           xcrun simctl shutdown "$UDID" && xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
 
-      - name: Bug report to reproduce
-        if: inputs.bug_report != ''
-        env:
-          BUG_REPORT: ${{ inputs.bug_report }}
-          GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
-        run: bash scripts/bug_report.sh
+      - *mobile-bug
 
       - name: Agent
         env:
@@ -513,7 +512,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          BRIEF: *mobile-brief
           MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
           CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
           CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}

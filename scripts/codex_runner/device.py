@@ -78,7 +78,8 @@ class Device:
         raw = subprocess.check_output([sys.executable, script, self.folder, number, "--json"])
         screen = json.loads(raw)
         w, h = self.size = screen["width"], screen["height"]
-        text = (f"{number}.png | {self.limit - action_count(self.count)} actions left | {w}x{h} "
+        actions = action_count(self.count)
+        text = (f"{number}.png | {actions} actions taken | {self.limit - actions} actions left | {w}x{h} "
                 + PLATFORMS[self.platform].COORDINATES + "\n" + screen["elements"])
         data = (self.folder / f"{number}.png").read_bytes()
         self.state.write_text(json.dumps(dict(number=self.count, actions=action_count(self.count),

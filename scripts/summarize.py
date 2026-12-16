@@ -20,11 +20,9 @@ from pathlib import Path
 from statistics import median
 
 import agent_status
+from codex_runner.reports import AREAS, GOALS, IMPACTS, RESULTS
 
 ORDER = {"blocker": 0, "major": 1, "minor": 2, "cosmetic": 3}
-RESULTS = ("yes", "unclear", "no")   # answers of briefs/reproduce.md, in table order
-GOALS = ("yes", "partly", "no")      # goal_reached of briefs/improve.md
-IMPACTS = ("high", "medium", "low")
 REPO = "https://github.com/pierridotite/mobile-agent-testers"
 
 
@@ -33,8 +31,6 @@ def credit(markdown=True):
     if os.environ.get("SUMMARY_CREDIT", "1").strip() == "0":
         return ""
     return f"Tested with [mobile-agent-testers]({REPO})." if markdown else f"Tested with mobile-agent-testers: {REPO}"
-AREAS = ("onboarding", "navigation", "copy", "layout", "feedback", "trust", "performance",
-         "feature", "accessibility", "translation")
 CLASSES = ["layout and text size", "feedback and errors", "accessibility", "translation",
            "right to left", "tablet", "system bars", "copy", "visual polish", "crash",
            "likely test artefact"]
@@ -192,7 +188,9 @@ def render_reproduction(rows, title):
     personas, n = personas_by_id(), {r: sum(x["result"] == r for x in rows) for r in RESULTS}
     lines = ["## Reproduction", ""]
     if title:
-        lines.append(f"Bug: {cell(title)}")
+        # A third-party issue title must not embed images or HTML in the summary.
+        safe_title = cell(title).replace("[", "&#91;").replace("<", "&lt;")
+        lines.append(f"Bug: {safe_title}")
     lines.append(f"Reproduced on {n['yes']} of {len(rows)} devices, not reproduced on {n['no']}, "
                  f"unclear on {n['unclear']}. Open the evidence screenshots before you trust a row.")
     lines += ["", "| Reproduced | Persona | Device | Language | Text size | Evidence | Note |",

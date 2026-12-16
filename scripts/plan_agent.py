@@ -4,7 +4,9 @@ import os
 import re
 from pathlib import Path
 
+from codex_runner.briefs import UNSUPPORTED, select_brief
 from codex_runner.limits import budgets
+from codex_runner.session import RestrictionError
 
 model = os.environ.get("MODEL") or "sonnet"
 mapping = os.environ.get("MAP", "none")
@@ -28,8 +30,8 @@ if model == "codex" or model.startswith("codex:"):
         raise SystemExit("::error::Codex supports Android and iOS only. Please set web_personas to none.")
     if mapping in ("robot+agent", "robot+haiku"):
         raise SystemExit("::error::Codex cannot assist mapping. Please set map to none, robot or changes.")
-    brief = Path(os.environ.get("BRIEF", "AGENT_BRIEF.md")).resolve()
-    if brief in (Path("briefs/map.md").resolve(), Path("briefs/repair.md").resolve()):
+    brief = Path(os.environ.get("BRIEF", "AGENT_BRIEF.md"))
+    if brief.name in UNSUPPORTED:
         raise SystemExit("::error::Codex cannot use mapping or repair briefs. Please change brief to AGENT_BRIEF.md.")
     if repair:
         raise SystemExit("::error::Codex cannot repair replays. Please clear repair to replay without a model.")
@@ -41,8 +43,15 @@ if has_web and not os.environ.get("WEB_URL", "").startswith(("https://", "http:/
 # Android replays take precedence over mapping. Other platforms always run an agent.
 model_free = not repair if replay else mapping in ("robot", "changes")
 if agent == "codex" and (not model_free or os.environ.get("HAS_IOS") == "true"):
-    if brief != Path("AGENT_BRIEF.md").resolve() or os.environ.get("HAS_BUG_REPORT") == "true":
-        raise SystemExit("::error::Codex currently supports exploration only. Set brief to AGENT_BRIEF.md and clear bug_report.")
+    try:
+        selected = select_brief(brief)
+    except RestrictionError as error:
+        raise SystemExit(f"::error::Check {error}.")
+    has_report = os.environ.get("HAS_BUG_REPORT") == "true"
+    if has_report and selected.mission not in ("explore", "reproduce"):
+        raise SystemExit("::error::Use briefs/reproduce.md or clear bug_report for this brief.")
+    if not has_report and selected.mission == "reproduce":
+        raise SystemExit("::error::Provide bug_report for reproduction or change brief to AGENT_BRIEF.md.")
     errors: list[str] = []
     actions, minutes = budgets(errors, hosted=True)
     if errors:

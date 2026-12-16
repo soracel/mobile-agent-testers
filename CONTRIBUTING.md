@@ -14,11 +14,11 @@ The README exists in seven languages (translations in [i18n/](i18n/)). Change th
 
 ## Ideas, and where each one starts
 
-### Mobile exploration with Codex
+### Mobile persona runs with Codex
 
 Run the offline [Android](tests/test_codex_android.py) and [iOS](tests/test_codex_ios.py) tests with `python3 -m unittest discover -s tests -p 'test_codex_*.py' -v`. They use a loopback socket, a stand-in model and CLI, and the same device server as a persona run. The [live fixture](docs/codex-proof.md) checks the pinned CLI separately.
 
-For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGENT=codex` and unprefixed `MODEL`. Use a bundled model, `BRIEF=AGENT_BRIEF.md` and the usual platform setup variables.
+For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGENT=codex` and unprefixed `MODEL`. Use a bundled model, a [supported brief](docs/configuration.md#codex-briefs) in `BRIEF` and the usual platform setup variables. For direct reproduction runs, prepare a nonempty UTF-8 `bug_report.md` in the checkout and set `BRIEF=briefs/reproduce.md`.
 
 - For Android, select a disposable emulator with `ANDROID_SERIAL`. Gestures use real pixels.
 - For iOS, set `UDID` to the UUID of a booted disposable Simulator with the persona's language and keyboard configured. Provide the Simulator app under `app/`. The runner uses AXe and Pillow to return screenshots and element centres in points.

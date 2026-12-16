@@ -1,4 +1,4 @@
-"""Run one restricted mobile exploration after device setup."""
+"""Run one restricted mobile mission after device setup."""
 import json
 import os
 from pathlib import Path
@@ -15,6 +15,7 @@ import traceback
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import agent_status  # noqa: E402
+from codex_runner.briefs import select_brief  # noqa: E402
 from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
 from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
@@ -71,7 +72,7 @@ def runtime_failure(code, failure, terminal):
 def finish(session, code, failure):
     if code is not None and not session.started and (failure or code):
         raise RestrictionError("the required MCP server and allowed tools") from failure
-    status = dict(agent="codex", model=session.model, persona=session.folder.name,
+    status = dict(agent="codex", model=session.model, persona=session.folder.name, mission=session.mission,
                   exit_status=code, status="incomplete", actions=session.performed_actions)
     try:
         events = [json.loads(line) for line in (RESULTS / "agent-events.jsonl").read_bytes().splitlines()]
@@ -106,7 +107,7 @@ def run(settings):
     require(key.strip(), "OPENAI_API_KEY")
     model = os.environ.get("MODEL", "")
     require(model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model), "codex:<model-id>")
-    require(Path(os.environ["BRIEF"]).resolve() == Path("AGENT_BRIEF.md").resolve(), "exploration brief")
+    selected = select_brief(Path(os.environ["BRIEF"]))
     platform = os.environ["MOBILE_PLATFORM"]
     persona, = [p for p in json.loads(Path("personas.json").read_text(encoding="utf-8"))
                 if p["id"] == os.environ["PERSONA"] and p["platform"] == platform]
@@ -116,12 +117,12 @@ def run(settings):
     errors: list[str] = []
     limit, minutes = budgets(errors, hosted=os.environ.get("GITHUB_ACTIONS") == "true")
     require(not errors, " ".join(errors))
-    brief = prompt(persona, settings, limit, minutes)
+    brief = prompt(persona, settings, limit, minutes, selected)
     env["MOBILE_SESSION"] = secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         env["CODEX_HOME"] = str(work)
-        session = Exploration(model, brief, folder, work / "screen.json", limit, platform)
+        session = Exploration(model, brief, folder, work / "screen.json", limit, platform, selected.mission)
         keys = ("PATH", "HOME", "COLOR_FILTER", *PLATFORMS[platform].ENV)
         device_env = {k: os.environ[k] for k in keys if k in os.environ}
         device_env["RUNNER_TEMP"] = tmp
