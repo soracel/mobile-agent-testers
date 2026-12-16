@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 
+from codex_runner.limits import budgets
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
 from local_tools import check_host, probe, read_text
@@ -38,13 +39,6 @@ def select(personas, platform, raw, errors):
         else:
             selected.append(personas[pid])
     return selected
-
-
-def budget(name, default, errors):
-    value = os.getenv(name, str(default))
-    if not re.fullmatch(r"[1-9][0-9]*", value):
-        errors.append(f"Set {name} to a positive whole number or unset it for {default}.")
-    return value
 
 
 def check_codex(model, errors):
@@ -96,8 +90,7 @@ def main():
         errors.append("Select at least one persona with --android or --ios.")
     check_host(errors)
     check_codex(args.model, errors)
-    actions = budget("CODEX_MAX_ACTIONS", 40, errors)
-    minutes = budget("CODEX_TIMEOUT_MINUTES", 20, errors)
+    actions, minutes = budgets(errors)
     check_brief(args.brief, args.bug_report, errors)
     if android:
         android_devices(android, errors)

@@ -141,6 +141,15 @@ class Run(unittest.TestCase):
         self.assertEqual({"appStartSeconds": [1.2], "appCleared": 0, "appStopped": 0, "appLaunched": 0},
                          json.loads((self.results / "replay.json").read_text())["device"])
 
+    def test_hosted_replay_stops_before_the_time_reserved_for_encryption(self):
+        job = {"GITHUB_ACTIONS": "true", "CODEX_JOB_STARTED": "1"}
+        with mock.patch.dict(os.environ, job, clear=True), contextlib.redirect_stdout(io.StringIO()):
+            code = replayer.main([str(self.results), "--ecr", "/ecr"], run=self.tool({
+                "validate": (0, ""), "compile": (0, ""), "replay": (0, PASS)}))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(json.loads((self.results / "replay.json").read_text())["status"], "timeout")
+
     def test_a_trace_that_asks_for_a_fresh_state_gets_the_app_cleared_before_its_replay(self):
         trace = json.loads((self.results / "trace.json").read_text())
         trace["steps"][0]["action"]["clearState"] = True
@@ -227,6 +236,7 @@ class Check(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts/android"))
         import replay_check
         spec = importlib.util.spec_from_file_location("android_screen", ROOT / "scripts/android/screen.py")
+        assert spec and spec.loader
         android_screen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(android_screen)
         lines = android_screen.elements(
@@ -234,6 +244,7 @@ class Check(unittest.TestCase):
             1080, 2400,
         )
         found = replay_check.SEEN.match(lines[0])
+        assert found is not None
         self.assertEqual(("Continue", "540", "1200"), found.groups()[1:])
         kinds = {kind for kind, _, _ in replay_check.STEPS}
         self.assertEqual({"tap", "type", "hide", "look", "keys"}, kinds)

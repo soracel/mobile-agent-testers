@@ -4,10 +4,10 @@ English · [简体中文](../i18n/zh-CN/docs/configuration.md) · [日本語](..
 
 ## Codex in GitHub Actions
 
-The workflow checks the whole selection before either build starts. Until
-[hosted Codex execution](https://github.com/soracel/mobile-agent-testers/issues/9)
-is available, a valid Codex mission stops in `plan` with “Codex missions are
-not available yet.” The workflow never sends a Codex request to Claude Code.
+Use Codex for Android and iOS exploration, together or separately. Keep
+`brief=AGENT_BRIEF.md` and leave `bug_report` empty. Improvement, reproduction
+and custom briefs currently require Claude Code. The workflow checks the
+selection before either build and never switches agent CLIs on failure.
 
 **New repository.** In your testers checkout, sign in with `gh auth login`.
 Run `./setup.sh` in Bash or `.\setup.ps1` in PowerShell. Check the repository
@@ -25,18 +25,19 @@ gh secret set OPENAI_API_KEY -R OWNER/REPO
 ```
 
 **Model selection.** Use `codex:<model-id>` in the Actions **model** field
-or with `gh`. Replace `<model-id>` with an image-capable model ID available to
-your API project. Planning removes only the first `codex:` and preserves the
-rest of the ID exactly, including case.
+or with `gh`. Choose an image-capable ID from the pinned Codex CLI 0.177.1
+catalog (`codex debug models --bundled`) that your OpenAI API project can
+use. Planning removes the first `codex:` and passes the same ID, including
+case, to every selected mobile tester. For example, if you have access to
+`gpt-5.5`, run
 
 ```bash
-gh workflow run agent-testers.yml -R OWNER/REPO -f 'model=codex:<model-id>'
+gh workflow run agent-testers.yml -R OWNER/REPO -f model=codex:gpt-5.5 \
+  -f android_personas=anna -f ios_personas=sven
 ```
 
-The plan accepts Android and iOS personas together or separately for
-exploration, improvement, bug reproduction and custom briefs that use the
-standard report format. If a selection conflicts with Codex, the error
-identifies the setting to change.
+Set either persona list to `none` to skip that platform. If planning fails,
+correct the named setting and dispatch again.
 
 | Selection | Correction in the planning error |
 |---|---|
@@ -57,6 +58,45 @@ Your OpenAI API account pays for usage separately from ChatGPT. Keep personal
 ChatGPT login files off GitHub. The selected model receives screenshots,
 visible text, persona and device details, the brief and any bug report.
 Use test data and review [privacy and result storage](../PRIVACY.md).
+
+### Limits per Codex persona
+
+Set Actions **repository variables** in Settings → Secrets and variables →
+Actions → Variables. The [local check](local.md) reads environment variables
+with the same names. Omit them for the defaults.
+
+| Variable | Default | What counts |
+|---|---|---|
+| `CODEX_MAX_ACTIONS` | 40 | Device interactions such as taps and swipes. Screenshots are free of this limit. The tester can still report at the cap. |
+| `CODEX_TIMEOUT_MINUTES` | 20 | Mission time, including reporting. Building the app, booting the device and setup are excluded. |
+
+Use positive whole numbers without leading zeros. Invalid values stop planning
+before a build. Allow time for setup, encryption and upload within the
+[six-hour hosted job limit](https://docs.github.com/en/actions/reference/limits).
+The hosted maximum is 330 minutes, leaving 15 minutes each for setup and
+upload. After boot, the tester checks that the full mission still fits with
+15 minutes left for collection. If setup ran long, retry or lower the timeout.
+Optional Android `replay_path` stops at the start of that collection window.
+These limits do not cap spending. Check the token counts in the job summary
+and the charges in your OpenAI API account.
+
+### Collect and recover
+
+Run `bash scripts/collect.sh RUN_ID` from your testers checkout within 14 days.
+Open `runs/RUN_ID/SUMMARY.md` and check **Codex persona runs**. A documented
+blocked goal can be a complete test. Missing or invalid evidence produces a
+warning and an **incomplete** result even when Actions passes. Incomplete
+results are excluded from scores and clean counts.
+
+- For a missing key, set `OPENAI_API_KEY` on the testers repo. If startup
+  fails, check the bundled ID, pinned CLI and restricted device tools. Restore
+  the verified configuration before retrying. Never broaden permissions.
+- For incomplete runs, check `runs/RUN_ID/PERSONA/results/agent-output.json`
+  and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log`.
+  Reports, findings and numbered screenshots live under `results/PERSONA/`.
+  Replace rejected keys, check quota, retry rate limits with fewer personas,
+  or adjust the timeout after inspecting the last capture. Rerun just the
+  affected personas and set unused platforms to `none`.
 
 ## Workflow inputs
 

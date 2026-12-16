@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import zlib
+from test_results_pipeline import FAKE_GH, new_key, run
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/codex"
@@ -85,19 +86,27 @@ class open:
         shutil.copy(f"resized-{{number}}.png", path)
 """)
 
-    def explore(self, expected_exit=0, **options):
-        env = dict(PATH=f"{self.bin}:{os.defpath}", HOME=str(self.work), RUNNER_TEMP=str(self.work),
-                   PERSONA=self.persona, **self.settings,
-                   BRIEF="AGENT_BRIEF.md", APP_ID="com.example.default", BLOCK_HOSTS="",
-                   MODEL="codex:gpt-5.5", OPENAI_API_KEY="private-key", ANTHROPIC_API_KEY="private-other")
+    def explore(self, expected_exit=0, *, workflow=None, **options):
+        env = dict(PATH=f"{self.bin}:{os.defpath}", HOME=str(self.work), RUNNER_TEMP=str(self.work))
+        if workflow:
+            # The Simulator boot step sets these variables via GITHUB_ENV.
+            for name in ("UDID", "DEVICE"):
+                if name in self.settings:
+                    env[name] = self.settings[name]
+            env.update(workflow["env"])
+            command = ["bash", "-e", "-c", workflow["run"]]
+        else:
+            env.update(PERSONA=self.persona, **self.settings,
+                       BRIEF="AGENT_BRIEF.md", APP_ID="com.example.default", BLOCK_HOSTS="",
+                       MODEL="codex:gpt-5.5", OPENAI_API_KEY="private-key", ANTHROPIC_API_KEY="private-other")
+            command = ["bash", f"scripts/{self.platform}/run_agent.sh"]
         (self.work / "device.log").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
         plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
                     cli=self.cli)
         (self.work / "plan.json").write_text(json.dumps(plan))
-        proc = subprocess.run(["bash", f"scripts/{self.platform}/run_agent.sh"], cwd=self.work, env=env,
-                              text=True, capture_output=True, timeout=30)
+        proc = subprocess.run(command, cwd=self.work, env=env, text=True, capture_output=True, timeout=30)
         self.public = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, expected_exit, self.public)
         self.assertNotIn("private", self.public)
@@ -112,6 +121,78 @@ class open:
 
     def requests(self):
         return [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
+
+    def prepare_collection(self):
+        self.key = new_key(self.work / "key.pem")
+        run(["openssl", "pkey", "-in", self.key, "-pubout", "-out", self.work / "results_public.pem"])
+        self.artifacts = self.work / "artifacts"
+        self.artifacts.mkdir()
+        self.job = self.work / "job.md"
+
+    def upload(self, persona, command, path, name):
+        encrypted = run(command, cwd=self.work)
+        self.assertNotIn("private", encrypted.stdout + encrypted.stderr)
+        upload = self.artifacts / name
+        (self.work / path).rename(upload)
+        self.assertCountEqual([p.name for p in upload.iterdir()], [f"{persona}.key.bin", f"{persona}.tgz.enc"])
+        for ciphertext in upload.iterdir():
+            self.assertNotIn(b"private", ciphertext.read_bytes())
+
+    def collect(self):
+        executable(self.bin / "gh", FAKE_GH)
+        out = self.work / "collected"
+        env = dict(PATH=f"{self.bin}:{os.environ['PATH']}", FAKE_ARTIFACTS=str(self.artifacts), HOME=str(self.work))
+        collected = run(["bash", "scripts/collect.sh", "123", self.key, out], cwd=self.work, env=env)
+        self.assertNotIn("private", collected.stdout + collected.stderr + self.job.read_text())
+        return out, collected.stdout, (out / "SUMMARY.md").read_text()
+
+    def dispatch(self, **credentials):
+        inputs = dict(model="codex:gpt-5.5", android_personas="anna", ios_personas="sven", block_hosts="")
+        limits = dict(CODEX_MAX_ACTIONS="1", CODEX_TIMEOUT_MINUTES="7")
+        request = dict(inputs=inputs, vars=limits, credentials=credentials)
+        result = run(["node", "tests/test_workflow.mjs", "--dispatch"], cwd=ROOT, input=json.dumps(request))
+        return json.loads(result.stdout)["testers"][self.persona]
+
+    @unittest.skipUnless((ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_dispatch_cannot_use_claude_credentials_or_a_different_cli_for_codex(self):
+        self.explore(expected_exit=1, workflow=self.dispatch(ANTHROPIC_API_KEY="private-other"))
+        self.assertIn("OPENAI_API_KEY", self.public)
+        self.assertFalse((self.work / "sessions").exists())
+        executable(self.bin / "codex", "#!/bin/sh\necho 'codex-cli 0.177.2'\n")
+        self.explore(expected_exit=1, workflow=self.dispatch(OPENAI_API_KEY="private-key"))
+        self.assertIn("0.177.1", self.public)
+        self.assertFalse((self.work / "requests.jsonl").exists())
+
+    @unittest.skipUnless((ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_dispatch_with_only_openai_credentials_through_encrypted_collection(self):
+        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+        # The npm launcher uses /usr/bin/env node. On a hosted Mac, Node
+        # is installed outside the system PATH.
+        executable(self.bin / "node", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        executable(self.bin / "codex", "#!/usr/bin/env node\n" + (FIXTURES / "cli.py").read_text())
+        self.prepare_collection()
+        self.calls.append(("type", {"text": "private typed data"}))
+        if self.platform == "ios":
+            self.answer["screens"] = ["99"]
+        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
+        requests = self.requests()
+        self.assert_captures_through_cap(requests, 2)
+        self.assertEqual(requests[0]["model"], "gpt-5.5")
+        self.assertIn("7 minutes", requests[0]["input"][0]["content"][0]["text"])
+        self.upload(self.persona, ["bash", "-e", "-c", workflow["encrypt"]], workflow["path"], workflow["artifact"])
+        out, log, summary = self.collect()
+        outcome = "finished" if self.platform == "android" else "incomplete"
+        line = f"{self.persona}: {outcome} (1 action, 12 input tokens)"
+        for output in (self.job.read_text(), log, summary):
+            self.assertIn(line, output)
+        saved = out / self.persona / "results"
+        self.assertIn("private typed data", (saved / "agent-events.jsonl").read_text())
+        self.assertTrue((saved / self.persona / "02.png").exists())
+        if self.platform == "ios":
+            self.assertIn("::warning", self.public)
+            self.assertFalse((saved / self.persona / "report.md").exists())
+        else:
+            self.assertIn("private report", (saved / self.persona / "report.md").read_text())
 
     def assert_captures_through_cap(self, requests, count):
         self.assertEqual(len(requests), count + 1, self.public)
@@ -140,6 +221,11 @@ class open:
         (self.results / "device.log").mkdir(parents=True)
         self.explore(expected_exit=1)
         self.assertFalse((self.work / "device.log").exists())
+        self.assertFalse((self.work / "sessions").exists())
+
+    def test_delayed_setup_cannot_consume_the_time_reserved_for_collection(self):
+        self.explore(expected_exit=1, GITHUB_ACTIONS="true", CODEX_JOB_STARTED="1")
+        self.assertIn("CODEX_TIMEOUT_MINUTES", self.public)
         self.assertFalse((self.work / "sessions").exists())
 
     def test_actions_and_collection_report_only_known_token_counts_and_ignore_app_errors(self):

@@ -83,11 +83,16 @@ def found_how(steps):
     return counts
 
 
-def is_closed(group, run):
+def device_env(env):
+    return {name: value for name, value in env.items()
+            if not ecr_replay.SECRET.search(name) and name != "REPLAY_PARAMS"}
+
+
+def is_closed(group, run, env):
     """True when a process started in this group cannot reach the internet."""
     if not group or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", group):
         return False
-    code, _ = run(["sg", group, "-c", shlex.join([sys.executable, "-c", PROBE])], None, dict(os.environ), 30)
+    code, _ = run(["sg", group, "-c", shlex.join([sys.executable, "-c", PROBE])], None, env, 30)
     return code == 0
 
 
@@ -119,8 +124,8 @@ def replay_trace(trace_path, ecr, env, out, times, closed_group, run):
     if ecr_command("validate") != 0:
         return dict(entry, status="invalid"), "\n".join(printed)
     app_id = str(first.get("appId", ""))
-    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name) and name != "REPLAY_PARAMS"}   # for adb
-    replays = []
+    phone = device_env(env)
+    replays: list[dict] = []
     # One replay at a time, so that what the phone did can be read after each one (device_state.py)
     for internet, group in [("open", None)] * (times - 1 if closed_group else times) + ([("cut", closed_group)] if closed_group else []):
         report = out / f".{trace_path.stem}.json"
@@ -208,7 +213,7 @@ def repair_one(trace_path, ecr, env, out, attempts, run):
     values = typed_texts(trace_path, str(trace["id"]), env)
     tools = ecr_replay.tool_env(env, values, out / "replays-debug" / f"{trace_path.stem}-repair")
     tools.pop("REPLAY_PARAMS", None)
-    phone = {name: value for name, value in env.items() if not ecr_replay.SECRET.search(name) and name != "REPLAY_PARAMS"}
+    phone = device_env(env)
     agent = {name: value for name, value in env.items() if name != "REPLAY_PARAMS"}   # the agent sees no typed text
 
     def fresh_start():
@@ -252,10 +257,11 @@ def main(argv=None, run=ecr_replay.run_tool):
         return 0
     times = max(1, min(args.times, 100))
     env = dict(os.environ)
-    closed_group = args.closed_group if times > 1 and is_closed(args.closed_group, run) else ""
+    tools = device_env(env)
+    closed_group = args.closed_group if times > 1 and is_closed(args.closed_group, run, tools) else ""
     if args.closed_group and times > 1 and not closed_group:
         print("replays: the network could not be closed around the tools, every replay runs with it open")
-    code, commit = run(["git", "rev-parse", "HEAD"], args.ecr, env, 30)
+    code, commit = run(["git", "rev-parse", "HEAD"], args.ecr, tools, 30)
     result = {"schema": SCHEMA, "persona": persona, "times": times,
               "app": {key: value for key, value in (("id", env.get("APP_ID")), ("source", env.get("APP_SOURCE")), ("ref", env.get("APP_REF")),
                                                     ("commit", env.get("APP_COMMIT")), ("patch", env.get("APP_PATCH"))) if value},

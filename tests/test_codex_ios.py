@@ -85,7 +85,7 @@ class IOSExploration(codex_mobile.Exploration):
     def test_each_permitted_action_returns_fresh_evidence_through_the_cap(self):
         text = "private räksmörgås; $(touch unexpected)"
         self.calls += [("tap", dict(x=250, y=520)), ("type", dict(text=text)), ("enter", {}),
-                       ("scroll", dict(direction="down")), ("back", {}), ("dismiss-sheet", {}), ("relaunch", {})]
+                       ("scroll", dict(direction="down")), ("back", {}), ("dismiss_sheet", {}), ("relaunch", {})]
         self.answer["findings"] = dict(score=5, issues=[dict(title="Lost text", severity="major",
                                                             screen="Search", screens=["02", "03"])])
         self.explore(AGENT="codex", MODEL="gpt-5.5", CODEX_MAX_ACTIONS="7")

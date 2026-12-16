@@ -19,15 +19,10 @@ from codex_runner.cli import VERSION, command, pinned_cli  # noqa: E402
 from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
 from codex_runner.gate import ProviderError, gate, provider_reason  # noqa: E402
+from codex_runner.limits import budgets  # noqa: E402
 from codex_runner.session import RestrictionError, require  # noqa: E402
 
 RESULTS = Path("results")
-
-
-def budget(name, default):
-    raw = os.environ.get(name, str(default))
-    require(re.fullmatch(r"[1-9][0-9]*", raw), name)
-    return int(raw)
 
 
 def expire(signum, frame):
@@ -118,9 +113,9 @@ def run(settings):
     folder = RESULTS / persona["id"]
     for path in (folder / "report.md", folder / "findings.json"):
         path.unlink(missing_ok=True)
-    limit = budget("CODEX_MAX_ACTIONS", 40)
-    minutes = budget("CODEX_TIMEOUT_MINUTES", 20)
-    require(minutes * 60 <= 2**31 - 1, "CODEX_TIMEOUT_MINUTES")
+    errors: list[str] = []
+    limit, minutes = budgets(errors, hosted=os.environ.get("GITHUB_ACTIONS") == "true")
+    require(not errors, " ".join(errors))
     brief = prompt(persona, settings, limit, minutes)
     env["MOBILE_SESSION"] = secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp:

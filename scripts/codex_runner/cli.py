@@ -1,5 +1,6 @@
 """Pinned Codex launcher shared by the live proof and mobile testers."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,11 @@ code_mode code_mode_only""".split()
 
 def pinned_cli(env):
     cli = shutil.which("codex")
+    # The npm entry point uses /usr/bin/env node. Hosted macOS installs
+    # Node outside os.defpath. Keep the rest of the runner's PATH private.
+    node = shutil.which("node")
+    if node:
+        env["PATH"] = os.path.dirname(node) + os.pathsep + env["PATH"]
     require(cli and subprocess.run([cli, "--version"], env=env, capture_output=True, check=True,
                                    timeout=15).stdout.strip() == VERSION.encode(), VERSION)
     return cli

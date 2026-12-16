@@ -23,7 +23,9 @@ For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGEN
 - For Android, select a disposable emulator with `ANDROID_SERIAL`. Gestures use real pixels.
 - For iOS, set `UDID` to the UUID of a booted disposable Simulator with the persona's language and keyboard configured. Provide the Simulator app under `app/`. The runner uses AXe and Pillow to return screenshots and element centres in points.
 
-Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. Hosted dispatch remains disabled pending [#9](https://github.com/soracel/mobile-agent-testers/issues/9).
+Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. See [hosted dispatch](docs/configuration.md#codex-in-github-actions).
+
+For offline dispatch through encrypted collection, install the optional test dependencies once with `npm install --prefix tests --no-save --no-package-lock --ignore-scripts @actions/expressions@0.3.62 yaml@2.9.1`. Then run the Python suite as above.
 
 After decryption, check the **Codex persona runs** section of `SUMMARY.md` before interpreting an empty issue list. Incomplete runs stay out of the scores and clean counts. Check the reason in `results/agent-output.json` and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log` alongside it. The status reader reports device actions and available token counts. Cached and reasoning tokens are breakdowns of usage, so don't add them to the input and output counts.
 
@@ -48,7 +50,7 @@ Test offline with `python3 -m unittest tests.test_web`. With Playwright and its 
 
 ### Physical Android phones
 
-On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator: it changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with android-emulator-runner. A `device: physical` option would skip both and use the phone that `adb devices` lists.
+On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator. It changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with [scripts/android/boot.sh](scripts/android/boot.sh). A `device: physical` option would skip both and use the phone that `adb devices` lists.
 
 ### New personas
 
@@ -62,7 +64,7 @@ On Android, these are `adb shell settings put` calls (`secure high_text_contrast
 
 ### Other CI
 
-The workflow is written for GitHub Actions (job matrix, macOS runners, android-emulator-runner). The build scripts, the persona tools and the encryption ([scripts/encrypt_results.sh](scripts/encrypt_results.sh)) are portable: a GitLab CI, Bitrise or Codemagic version would reuse them.
+The workflow uses a GitHub Actions job matrix, macOS runners and a Linux runner with KVM for Android. Other CI systems can reuse the build scripts, persona tools and [encryption script](scripts/encrypt_results.sh).
 
 [.gitlab-ci.yml](.gitlab-ci.yml) runs the offline checks on GitLab, and the Android testers on a runner with KVM that reuses [scripts/build/android.sh](scripts/build/android.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh) unchanged; iOS still needs a macOS runner. Bitrise and Codemagic are still open: one per issue.
 
