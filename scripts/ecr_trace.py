@@ -13,7 +13,8 @@ and the screen trees screen.py saved, and writes in the results dir:
   Each step also says what was seen (`evidence`: the screenshot before the action,
   where the finger landed, the screen size), for tools that show the path.
 - trace.params.json: every text the agent typed. The trace holds only their names
-  (TEXT_1, TEXT_2...), so it can be committed. This file must not be.
+  (TEXT_1, TEXT_2...). Keep the parameter file private and review app labels
+  in the trace before sharing it.
 
 The trace is a path, with no checks yet: replayed, it fails when a step no longer
 finds its target. When the agent leaves the app and opens it again with adb
@@ -29,6 +30,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Optional
 
 KEYS = {"KEYCODE_BACK": "Back", "4": "Back", "KEYCODE_ENTER": "Enter", "66": "Enter",
         "KEYCODE_HOME": "Home", "3": "Home", "KEYCODE_DEL": "Backspace", "67": "Backspace"}
@@ -72,7 +74,7 @@ def read_tree(root):
     id, bounds [x1, y1, x2, y2], parent (its place in the list, None at the top) and
     package (the app that draws it: the home screen is another app)."""
     nodes = []
-    todo = [(child, None) for child in reversed(list(root))]
+    todo: list[tuple[ET.Element, Optional[int]]] = [(child, None) for child in reversed(list(root))]
     while todo:   # no recursion: a screen tree can be deep
         element, parent = todo.pop()
         here = parent
@@ -91,7 +93,12 @@ def read_tree(root):
 
 def shows(label, typed):
     """True when a name on the screen holds a text the agent typed (its e-mail in a greeting)."""
-    return any(len(text) >= 3 and text in label for text in typed)
+    # Apps can trim, collapse spaces or change case before displaying a value.
+    def normalized(text):
+        return " ".join(text.split()).casefold()
+
+    name = normalized(label)
+    return any(normalized(text) in name for text in typed if text.strip())
 
 
 def found_by(nodes, key, name):
@@ -275,11 +282,14 @@ def left_out(lines):
 
 
 def model_of(path):
-    """The model that did most of the run, read from what `claude -p --output-format json` printed. None when unknown."""
+    """The selected Codex model or the Claude model with the most output tokens. None when unknown."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8", errors="replace"))
     except (OSError, ValueError):
         return None
+    if isinstance(data, dict) and data.get("agent") == "codex":
+        model = data.get("model")
+        return model if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model) else None
     if isinstance(data, list):   # some versions print every message: the result comes last
         data = next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
     usage = data.get("modelUsage") if isinstance(data, dict) else None
@@ -311,7 +321,7 @@ def build(log_lines, persona, app_id, now, model=None):
             skipped.append(at_end)
             at_end = None
         step = {"id": f"s{len(steps) + 1}", "action": action, "checkpoints": []}
-        evidence = {key: value for key, value in dict(screen=screen, **seen).items() if value is not None}
+        evidence: dict[str, object] = {key: value for key, value in dict(screen=screen, **seen).items() if value is not None}
         if width > 0 and height > 0 and ("point" in evidence or "from" in evidence):
             evidence["size"] = [width, height]
         if evidence:
@@ -320,18 +330,24 @@ def build(log_lines, persona, app_id, now, model=None):
         nonlocal last_screen
         last_screen = None   # known again at the next screenshot
 
-    def named(text):
-        """The name of a typed text: the trace only holds names."""
-        if text not in values:
-            values[text] = f"TEXT_{len(values) + 1}"
-            params.append({"name": values[text], "secret": True, "description": "A text the agent typed"})
-        return values[text]
-
-    add({"kind": "launchApp", "appId": app_id, "clearState": True})
+    # Collect parameters before choosing any targets. A field may already
+    # display a value when the agent taps it and then retypes that value.
+    notes = []
     for line in log_lines:
         fields = line.rstrip("\n").split("\t")
         if len(fields) < 3:
             continue
+        args = input_args(fields[2:]) if fields[1] == "adb" else []
+        text = fields[2] if fields[1] == "type" else ""
+        if args[:1] == ["text"]:
+            text = text_typed_with_adb(fields[2:])
+        if text and text not in values:
+            values[text] = f"TEXT_{len(values) + 1}"
+            params.append({"name": values[text], "secret": True, "description": "A text the agent typed"})
+        notes.append((line, fields, args, text))
+
+    add({"kind": "launchApp", "appId": app_id, "clearState": True})
+    for line, fields, args, text in notes:
         kind = fields[1]
         if kind == "screen":
             nodes = read_screen(fields[2])
@@ -345,13 +361,12 @@ def build(log_lines, persona, app_id, now, model=None):
         elif kind == "type":
             erase_from_the_end()
             add({"kind": "eraseText"})   # type.py replaces what the field holds: typing nothing empties it
-            if fields[2]:
-                add({"kind": "inputText", "text": {"param": named(fields[2])}})
+            if text:
+                add({"kind": "inputText", "text": {"param": values[text]}})
         elif kind == "keyboard":   # noted by the pass-through adb just before a Back
             keyboard = fields[2]
         elif kind == "adb":
             shown, keyboard = keyboard == "shown", None   # the note only tells about this command
-            args = input_args(fields[2:])
             launch = None if args else launch_of(fields[2:], app_id)
             if launch == "launch":
                 # The agent comes back to the app it left (Back on its first screen, Home): the replay must open it
@@ -404,8 +419,8 @@ def build(log_lines, persona, app_id, now, model=None):
                         add({"kind": "hideKeyboard"})
                     else:
                         add({"kind": "pressKey", "key": KEYS[key]})
-            elif args[:1] == ["text"] and text_typed_with_adb(fields[2:]):
-                add({"kind": "inputText", "text": {"param": named(text_typed_with_adb(fields[2:]))}})   # adb adds to the field
+            elif text:
+                add({"kind": "inputText", "text": {"param": values[text]}})   # adb adds to the field
             elif args:
                 skipped.append(line.strip())
 
@@ -439,7 +454,7 @@ def build(log_lines, persona, app_id, now, model=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description=__doc__ and __doc__.split("\n")[0])
     parser.add_argument("results")
     parser.add_argument("--persona", required=True)
     parser.add_argument("--app-id", required=True)

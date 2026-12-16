@@ -2,12 +2,57 @@
 
 Two runs never take the same path. So when a tester finds a bug, the path that led to it is worth keeping.
 
-Each Android tester now leaves two more files in its results, next to `report.md`:
+For an Android persona run with replayable actions, look next to `report.md`
+in `runs/<run-id>/<persona>/results/<persona>/` after collection.
 
-- `trace.json`: what the agent did, step by step. A tap is stored with the name of the element that was under the finger, not with its coordinates, so the path still replays when the layout moves. It also names the model that explored, when the run says it.
-- `trace.params.json`: every text the agent typed (an e-mail, a password). The trace only holds their names, `TEXT_1`, `TEXT_2`. **Do not commit this file.**
+- **`trace.json`** records actions in order. A tap uses the element name, its
+  resource ID or a screen position. Each step's `evidence.screen` identifies
+  the preceding screenshot when available. For example, `01` refers to
+  `01.png` and its screen tree `01.xml`. Tap evidence uses real screen
+  pixels. `evidence.lastScreen` identifies the final capture.
+- **`trace.params.json`** maps `TEXT_1`, `TEXT_2` and so on to the text
+  entered on the device. The trace uses those parameter names even when the
+  tester taps a matching value on screen. **Never commit the parameter file.**
 
-Nothing changes for the agent: same tools, same brief. The taps are noted by a pass-through in front of `adb` ([scripts/android/shim/adb](../scripts/android/shim/adb)), and [scripts/ecr_trace.py](../scripts/ecr_trace.py) writes the trace when the agent is done. An agent often taps several times after one screenshot: the pass-through then saves the screen tree again just before the tap (`tree-N.xml`), so each tap is named after what was under the finger at that moment. It costs a second or two per tap.
+Keep `actions.tsv`, screenshots, XML trees, agent events and replay diagnostics
+private. They can contain the entered text. Review app labels and persona
+details in the trace before sharing it. Use synthetic data during exploration.
+
+The [adb wrapper](../scripts/android/shim/adb) records taps. When several
+taps follow one screenshot, it saves a fresh tree (`tree-N.xml`) before
+each later tap so the compiler can identify the current target. This adds
+a second or two per extra tap.
+
+## Replay a Codex exploration
+
+Add `-f replay_path=true` to a [Codex run](configuration.md#codex-in-github-actions)
+to replay the path on the same emulator. Only exploration uses model credit.
+For example, if your account supports `gpt-5.5`, run
+
+```bash
+gh workflow run agent-testers.yml -f model=codex:gpt-5.5 -f android_personas=anna \
+  -f ios_personas=none -f replay_path=true
+```
+
+[The trace compiler](../scripts/ecr_trace.py) reads the Android action log
+and screen trees. It copies the selected model ID from `agent-output.json`
+into `provenance.model` as `gpt-5.5` in this example. Claude results still
+use the model with the most output tokens. Older traces can omit the model.
+Check the replay status in the job summary and `replay.json`.
+
+For a [replay-only run](#replay-kept-traces-many-times), copy the reviewed
+trace to `traces/<app>/anna/search.trace.json`. Put its private values in
+the `REPLAY_PARAMS` repository secret, keyed by the trace's `id`, for example
+`{"anna-20261125T120000":{"TEXT_1":"example search"}}`. Set `replay_traces`
+to `traces/<app>`, leave `repair` empty and select only Android personas.
+This run installs neither agent CLI and needs no model credentials.
+
+**Offline evidence.** [The Android tests](../tests/test_codex_android.py)
+use stand-ins for the device, Codex CLI, model and replay tools. They follow
+a screenshot, tap, private entry and Back through compilation and replay,
+check the model request count and replay the saved trace with both CLIs
+disabled. These checks cover the runner. A real emulator is still needed
+to verify that Maestro can find the targets in your app.
 
 To see these paths on a map of the app, comment each screen and add checks before compiling: [docs/dashboard.md](dashboard.md).
 
@@ -16,10 +61,10 @@ To see these paths on a map of the app, comment each screen and add checks befor
 The trace is in the format of [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay), which compiles it to a [Maestro](https://maestro.dev) flow:
 
 ```bash
-bash scripts/collect.sh <run id>                       # decrypts the results into runs/<run id>/
+bash scripts/collect.sh <run-id>                       # decrypts the results into runs/<run-id>/
 git clone https://github.com/pierridotite/explore-compile-replay && cd explore-compile-replay && pnpm install
-pnpm ecr compile ../runs/<run id>/anna/trace.json --adapter packages/adapter-maestro/src/index.ts
-maestro test -e TEXT_1="..." ../runs/<run id>/anna/anna-<date>.flow.yaml
+pnpm ecr compile ../runs/<run-id>/anna/results/anna/trace.json --adapter packages/adapter-maestro/src/index.ts
+maestro test -e TEXT_1="..." ../runs/<run-id>/anna/results/anna/anna-<date>.flow.yaml
 ```
 
 ## Replay it right after the run

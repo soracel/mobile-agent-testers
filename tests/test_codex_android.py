@@ -15,7 +15,7 @@ from codex_mobile import executable  # noqa: E402
 
 ADB = """#!/bin/sh
 echo "$ANDROID_SERIAL $*" >> "$HOME/device.log"
-env | grep -E 'KEY|TOKEN|MOBILE_SESSION' >> "$HOME/leaks"
+env | grep -E 'KEY|TOKEN|MOBILE_SESSION|REPLAY_PARAMS=.|ECR_PARAM_' >> "$HOME/leaks"
 echo 'private device diagnostic' >&2
 case "$*" in
   "exec-out screencap -p")
@@ -24,6 +24,7 @@ case "$*" in
     cat "$HOME/screen-$n.png" ;;
   "exec-out cat "*) echo '<?xml version="1.0"?><hierarchy><node text="private Search '$(cat "$HOME/count")'" bounds="[700,1400][900,1600]"/></hierarchy>' ;;
   "shell dumpsys window") echo 'mCurrentFocus=Window{abc u0 com.example.shop/.MainActivity}' ;;
+  "shell pm clear com.example.shop") echo Success ;;
   "shell getprop persist.sys.locale") echo en-GB ;;
 esac
 """
@@ -132,8 +133,73 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         notes = (self.folder / "actions.tsv").read_text().splitlines()
         self.assertEqual([line.split("\t")[1] for line in notes],
                          ["screen", "adb", "screen", "type", "screen", "adb", "screen", "adb", "screen"])
+        trace = json.loads((self.folder / "trace.json").read_text())
+        self.assertEqual(trace["provenance"]["model"], "gpt-5.5")
+        self.assertEqual([step["action"] for step in trace["steps"]], [
+            {"kind": "launchApp", "appId": "com.example.shop", "clearState": True},
+            {"kind": "tapOn", "target": {"text": "private Search 1"}, "at": "97%,90%"},
+            {"kind": "eraseText"},
+            {"kind": "inputText", "text": {"param": "TEXT_1"}},
+            {"kind": "swipe", "direction": "UP", "from": "66%,73%", "to": "66%,27%"},
+            {"kind": "pressKey", "key": "Back"},
+        ])
+        self.assertEqual(trace["steps"][1]["evidence"], dict(screen="01", point=[800, 1500],
+                                                            bounds=[700, 1400, 900, 1600], size=[1080, 1920]))
+        self.assertEqual([step["evidence"]["screen"] for step in trace["steps"][1:]], ["01", "02", "02", "03", "04"])
+        self.assertEqual(trace["evidence"]["lastScreen"], "05")
+        self.assertNotIn("private text; id", json.dumps(trace))
+        self.assertEqual(json.loads((self.folder / "trace.params.json").read_text()), {"TEXT_1": "private text; id"})
         self.assertIn("[03](03.png)", (self.folder / "report.md").read_text())
         self.assertEqual(json.loads((self.folder / "findings.json").read_text()), self.answer["findings"])
+
+    def record_search(self, **options):
+        (self.work / ".ecr").mkdir()
+        executable(self.bin / "node", f"#!{sys.executable}\n" + (codex_mobile.FIXTURES / "replay.py").read_text())
+        self.calls += [("tap", {"x": 800, "y": 1500}), ("type", {"text": "private recipe"}), ("back", {})]
+        self.explore(**options)
+
+    def test_replay_after_exploration_needs_no_more_model_requests(self):
+        job = self.work / "job.md"
+        self.record_search(REPLAY_PATH="true", GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(job),
+                           REPLAY_PARAMS='{"unrelated": {"TEXT_1": "private other"}}')
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
+        self.assertEqual(len(self.requests()), len(self.calls) + 1)  # one per capture and the final report
+        replay = json.loads((self.folder / "replay.json").read_text())
+        self.assertEqual(replay, dict(status="pass", steps=5, ms=1500, freshStart=True))
+        log = (self.folder / "replay.txt").read_text()
+        self.assertIn("launchApp\ntapOn\neraseText\ninputText\npressKey", log)
+        self.assertIn("private recipe", log)
+        self.assertIn("5 steps with no model", job.read_text())
+        self.assertNotIn("private", job.read_text())
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_replay_only_dispatch_runs_a_kept_codex_trace_without_either_agent(self):
+        self.record_search()
+        kept = self.work / "traces/shop/anna"
+        kept.mkdir(parents=True)
+        shutil.copy(self.folder / "trace.json", kept / "search.trace.json")
+        trace = json.loads((kept / "search.trace.json").read_text())
+        params = json.loads((self.folder / "trace.params.json").read_text())
+        self.results.rename(self.work / "exploration")
+
+        workflow = self.dispatch(overrides=dict(ios_personas="none", replay_traces="traces/shop", replay_times="1"),
+                                 REPLAY_PARAMS=json.dumps({trace["id"]: params}))
+        self.assertEqual(workflow["installs"], [])
+        self.assertEqual(workflow["env"]["AGENT"], "none")
+        for cli in ("codex", "claude"):
+            executable(self.bin / cli, '#!/bin/sh\ntouch "$HOME/unexpected"\nexit 1\n')
+        # Setup diagnostics are public for replay-only jobs. Expose any leaked parameters.
+        executable(self.bin / "adb", ADB.replace("echo 'private device diagnostic' >&2", 'echo "$REPLAY_PARAMS" >&2'))
+        job = self.work / "job.md"
+        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(job))
+        self.assertFalse((self.work / "requests.jsonl").exists())
+        summary = (self.folder / "replays.json").read_text()
+        entry, = json.loads(summary)["traces"]
+        self.assertEqual(entry["id"], trace["id"])
+        self.assertEqual(entry["replays"][0]["outcome"], "pass")
+        self.assertIn("private recipe", (self.folder / "replays.txt").read_text())
+        self.assertIn("1 of 1 replays", job.read_text())
+        self.assertNotIn("private", summary + job.read_text())
 
     def test_exit_zero_cannot_hide_lost_evidence(self):
         cli = self.bin / "codex"
