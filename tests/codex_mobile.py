@@ -102,6 +102,7 @@ class open:
                        MODEL="codex:gpt-5.5", OPENAI_API_KEY="private-key", ANTHROPIC_API_KEY="private-other")
             command = ["bash", f"scripts/{self.platform}/run_agent.sh"]
         (self.work / "device.log").unlink(missing_ok=True)
+        (self.work / "requests.jsonl").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
         plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
@@ -129,6 +130,13 @@ class open:
         return subprocess.check_output([sys.executable, "scripts/summarize.py", collected],
                                        cwd=self.work, env={"SUMMARY_GROUPING": "0"}, text=True)
 
+    def mission_prompt(self):
+        return self.requests()[0]["input"][0]["content"][0]["text"]
+
+    def requested_findings(self):
+        schema = self.requests()[0]["text"]["format"]["schema"]
+        return schema["properties"]["findings"]["required"]
+
     def test_blocked_walkthrough_counts_device_actions_and_links_ranked_improvements(self):
         self.calls.append(("tap", {"x": 250, "y": 520}))
         idea = dict(title="Explain the permission", screen="Sign-up", area="onboarding",
@@ -136,12 +144,11 @@ class open:
         self.answer["findings"].update(goal_reached="no", actions=1, improvements=[idea])
         self.explore(BRIEF="briefs/improve.md")
         self.assertIn("finished", self.public)
-        first = self.requests()[0]
-        self.assertIn("walkthrough", first["input"][0]["content"][0]["text"])
-        schema = first["text"]["format"]["schema"]["properties"]["findings"]
-        self.assertIn("improvements", schema["required"])
+        self.assertIn("walkthrough", self.mission_prompt())
+        self.assertIn("improvements", self.requested_findings())
         report = (self.folder / "report.md").read_text()
         self.assertTrue(report.startswith("Goal reached: no\nScore: 4/10\nActions: 1"))
+        self.assertIn("Explain the permission", report)
         self.assertIn("[02](02.png)", report)
         self.assertEqual(json.loads((self.folder / "findings.json").read_text()), self.answer["findings"])
         summary = self.summary()
@@ -177,12 +184,12 @@ class open:
                 self.explore(BRIEF="briefs/reproduce.md")
                 self.assertIn("finished", self.public)
                 first = self.requests()[0]
-                prompt = first["input"][0]["content"][0]["text"]
+                prompt = self.mission_prompt()
                 self.assertIn("private Search crashes", prompt)
                 self.assertIn("untrusted", prompt)
                 self.assertNotIn("adb logcat", prompt)
                 self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
-                self.assertIn("reproduced", first["text"]["format"]["schema"]["properties"]["findings"]["required"])
+                self.assertIn("reproduced", self.requested_findings())
                 report = (self.folder / "report.md").read_text()
                 self.assertTrue(report.startswith(f"Reproduced: {verdict}\n"))
                 self.assertIn("[02](02.png)", report)
@@ -190,11 +197,14 @@ class open:
                 self.assertIn(f"| {verdict} | {self.persona} |", summary)
                 self.assertIn(f"| 02 | {note} |", summary)
                 self.assertIn("Clipped title", summary)
+        (self.folder / "report.md").write_text("Reproduced: yes\n\n[02](02.png)\n")
+        self.assertIn("0 complete, 1 incomplete", self.summary())
 
     def test_incomplete_reproduction_cannot_publish_a_verdict(self):
         (self.work / "bug_report.md").write_text("private Search crashes")
         result = dict(reproduced="no", evidence=["01"], issues=[])
         cases: list[tuple[str, dict]] = [
+            ("Reproduced: no", dict(note="Search worked")),
             ("Search worked", {}), ("Search worked", dict(note="OK", evidence=[])),
             ("Search worked", dict(note="OK", evidence=["02"])),
             ("Reproduced: yes\nSearch crashed", dict(note="Search worked")),
@@ -213,7 +223,7 @@ class open:
         self.explore(BRIEF=path)
         self.assertIn("finished", self.public)
         first = self.requests()[0]
-        prompt = first["input"][0]["content"][0]["text"]
+        prompt = self.mission_prompt()
         self.assertIn("Focus on private Search", prompt)
         self.assertNotIn("private file contents", prompt)
         self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
@@ -279,7 +289,7 @@ class open:
 
     @unittest.skipUnless((ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
     def test_dispatched_bug_stays_out_of_public_step_configuration_and_reaches_the_tester(self):
-        bug = "private Search closes\n$(touch unexpected)"
+        bug = "private Search closes ![tracker](https://example.org)\n$(touch unexpected)"
         workflow = self.dispatch(bug_report=bug, OPENAI_API_KEY="private-key")
         self.assertNotIn("private Search", json.dumps(workflow))
         event = self.work / "event.json"
@@ -291,8 +301,10 @@ class open:
         self.assertEqual((self.results / "bug_report.md").read_text().strip(), bug)
         self.answer["findings"] = dict(reproduced="unclear", issues=[], note="Login blocked.", evidence=["01"])
         self.explore(workflow=workflow)
-        self.assertIn("private Search closes", self.requests()[0]["input"][0]["content"][0]["text"])
-        self.assertIn("unclear on 1", self.summary())
+        self.assertIn("private Search closes", self.mission_prompt())
+        summary = self.summary()
+        self.assertIn("unclear on 1", summary)
+        self.assertNotIn("![tracker](", summary)
 
     @unittest.skipUnless((ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
     def test_dispatch_cannot_use_claude_credentials_or_a_different_cli_for_codex(self):

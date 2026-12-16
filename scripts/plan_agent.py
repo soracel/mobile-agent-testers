@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-from codex_runner.briefs import select_brief
+from codex_runner.briefs import UNSUPPORTED, select_brief
 from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
 
@@ -31,7 +31,7 @@ if model == "codex" or model.startswith("codex:"):
     if mapping in ("robot+agent", "robot+haiku"):
         raise SystemExit("::error::Codex cannot assist mapping. Please set map to none, robot or changes.")
     brief = Path(os.environ.get("BRIEF", "AGENT_BRIEF.md"))
-    if brief.name in ("map.md", "repair.md"):
+    if brief.name in UNSUPPORTED:
         raise SystemExit("::error::Codex cannot use mapping or repair briefs. Please change brief to AGENT_BRIEF.md.")
     if repair:
         raise SystemExit("::error::Codex cannot repair replays. Please clear repair to replay without a model.")

@@ -35,7 +35,9 @@ def findings_schema(mission, screens):
         return record(score=SCORE, issues=issues(screens), goal_reached=dict(type="string", enum=GOALS),
                       actions=dict(type="integer", minimum=0),
                       improvements=dict(type="array", items=improvement, maxItems=7))
-    return record(score=SCORE, issues=issues(screens))
+    if mission in ("explore", "custom"):
+        return record(score=SCORE, issues=issues(screens))
+    raise ValueError("unsupported mission")
 
 
 def schema(screens, mission="explore", **extra):
@@ -63,26 +65,57 @@ def check_evidence(result, actions=None):
     items = data["issues"] + data.get("improvements", [])
     if any(not item["screens"] for item in items):
         raise ValueError("missing evidence")
-    # Evidence links belong to the runner. The narrative is plain text.
-    if re.search(r"\.png|[\[\]<>]|(?:screen(?:shot)?|capture)\s*#?\d", result["report"], re.I):
+    # Only the runner inserts evidence links into the report.
+    text = [result["report"], data.get("note", "")]
+    text.extend(item[field] for item in data.get("improvements", []) for field in ("title", "why", "screen"))
+    if re.search(r"\.png|[\[\]<>]|(?:screen(?:shot)?|capture)\s*#?\d", "\n".join(text), re.I):
         raise ValueError("inline evidence")
     references = {number for item in items for number in item["screens"]}
     if "reproduced" in data:
-        verdicts = re.findall(r"^\s*Reproduced:\s*(\w+)", result["report"], re.I | re.M)
-        if any(v.lower() != data["reproduced"] for v in verdicts):
-            raise ValueError("conflicting verdict")
         if not data["evidence"]:
             raise ValueError("missing reproduction evidence")
         references.update(data["evidence"])
     return references
 
 
-def heading(data):
+def heading_fields(data):
     if "reproduced" in data:
-        return f"Reproduced: {data['reproduced']}\n\n"
+        return {"Reproduced": data["reproduced"]}
     if "goal_reached" in data:
-        return f"Goal reached: {data['goal_reached']}\nScore: {data['score']}/10\nActions: {data['actions']}\n\n"
-    return ""
+        return {"Goal reached": data["goal_reached"], "Score": f"{data['score']}/10", "Actions": str(data["actions"])}
+    return {}
+
+
+def heading(data):
+    lines = [f"{label}: {value}" for label, value in heading_fields(data).items()]
+    return "\n".join(lines) + "\n\n" if lines else ""
+
+
+def report_body(report, data):
+    # The model may repeat the brief's headings. Never count them as a narrative.
+    for label, value in heading_fields(data).items():
+        pattern = re.compile(rf"^[ \t]*{label}:[ \t]*(\S+)", re.I | re.M)
+        if any(given.lower() != value for given in pattern.findall(report)):
+            raise ValueError("conflicting report heading")
+        report = pattern.sub("", report)
+    if not report.strip():
+        raise ValueError("missing report body")
+    return report.strip()
+
+
+def evidence_lines(data):
+    for index, issue in enumerate(data["issues"], 1):
+        yield f"- Issue {index} — {links(issue['screens'])}"
+    if "reproduced" in data:
+        yield f"- {' '.join(data['note'].split())} — {links(data['evidence'])}"
+    for index, idea in enumerate(data.get("improvements", []), 1):
+        detail = (f"- Improvement {index} ({idea['impact']}, {idea['area']}) — {idea['title']} "
+                  f"on {idea['screen']}. {idea['why']}")
+        yield " ".join(detail.split()) + " " + links(idea["screens"])
+
+
+def links(numbers):
+    return " ".join(f"[{n}]({n}.png)" for n in dict.fromkeys(numbers))
 
 
 def has_capture(folder, number):
@@ -113,27 +146,34 @@ def read_findings(folder, mission=None, actions=None):
     try:
         report = (folder / "report.md").read_text(encoding="utf-8")
         data = json.loads((folder / "findings.json").read_text(encoding="utf-8"))
-        narrative = re.sub(r"^- (?:Issue|Improvement) [0-9]+ —[ \t]*$", "", LINK.sub("", report), flags=re.M).strip()
-        if not narrative or not isinstance(data, dict):
+        if not isinstance(data, dict):
             return None
         # Older status records did not specify the mission and allowed a reproduction score.
+        legacy = mission is None
+        if legacy:
+            mission = "reproduce" if "reproduced" in data else "explore"
         expected = findings_schema(mission, SCREENS)
-        if mission is None and "reproduced" in data:
-            expected = findings_schema("reproduce", SCREENS)
-            if "score" in data:
-                expected = record(**expected["properties"], score=SCORE)
+        if legacy and mission == "reproduce" and "score" in data:
+            expected = record(**expected["properties"], score=SCORE)
         if not valid(data, expected):
             return None
-        if mission == "improve" and not narrative.startswith(heading(data)):
-            return None
-        if "reproduced" in data:
-            verdict = re.match(r"Reproduced:\s*(yes|no|unclear)\b", narrative, re.I)
-            if not verdict or verdict[1].lower() != data["reproduced"]:
-                return None
-        references = check_evidence(dict(report=narrative, findings=data), actions)
         captures = set(LINK.findall(report))
-        if not captures and (mission or "reproduced" not in data):
-            return None
+        if legacy:
+            narrative = re.sub(r"^- Issue [0-9]+ —[ \t]*$", "", LINK.sub("", report), flags=re.M).strip()
+            if not narrative or (mission == "explore" and not captures):
+                return None
+            if mission == "reproduce" and not re.match(rf"Reproduced:\s*{data['reproduced']}\b", narrative, re.I):
+                return None
+        else:
+            body, _, footer = report.rstrip().rpartition("\n\n")
+            if not body.startswith(heading(data)) or not footer:
+                return None
+            lines = footer.splitlines()
+            numbers = LINK.findall(lines[0])
+            if not numbers or lines != [links(numbers), *evidence_lines(data)]:
+                return None
+            narrative = report_body(body, data)
+        references = check_evidence(dict(report=narrative, findings=data), actions)
         captures.update(references)
         if not all(has_capture(folder, n) for n in captures):
             return None
@@ -144,17 +184,10 @@ def read_findings(folder, mission=None, actions=None):
 
 def write_reports(folder, result):
     """Only previously verified capture numbers become Markdown links."""
-    def links(numbers):
-        return " ".join(f"[{n}]({n}.png)" for n in dict.fromkeys(numbers))
-
     data = result["findings"]
-    evidence = [links(result["screens"] + data.get("evidence", []))]
-    for label, items in (("Issue", data["issues"]), ("Improvement", data.get("improvements", []))):
-        for index, item in enumerate(items, 1):
-            evidence.append(f"- {label} {index} — {links(item['screens'])}")
-    prefix = heading(data)
-    narrative = result["report"].strip().removeprefix(prefix.strip()).strip()
-    report = prefix + narrative + "\n\n" + "\n".join(evidence) + "\n"
+    evidence = [links(result["screens"]), *evidence_lines(data)]
+    narrative = report_body(result["report"], data)
+    report = heading(data) + narrative + "\n\n" + "\n".join(evidence) + "\n"
     markdown, findings = folder / "report.md", folder / "findings.json"
     try:
         markdown.write_text(report, encoding="utf-8")
