@@ -55,8 +55,16 @@ class AndroidExploration(codex_mobile.Exploration):
 echo "$ANDROID_SERIAL $*" >> "$HOME/boot.log"
 env | grep -E 'KEY|TOKEN|MOBILE_SESSION' >> "$HOME/leaks"
 case "$*" in
-  "shell getprop sys.boot_completed") echo "$BOOTED" ;;
-  "-avd "*) echo 'private emulator diagnostic' >&2 ;;
+  "create avd "*)
+    # The SDK tools and emulator can use different default AVD directories.
+    avds=${ANDROID_AVD_HOME:-$HOME/sdk-avds}
+    mkdir -p "$avds"
+    echo 'target=android-30' > "$avds/tester.ini" ;;
+  "-avd "*)
+    test -f "${ANDROID_AVD_HOME:-$HOME/emulator-avds}/tester.ini" || exit 1
+    echo 'private emulator diagnostic' >&2 ;;
+  "shell getprop sys.boot_completed")
+    if [ -f "${ANDROID_AVD_HOME:-$HOME/emulator-avds}/tester.ini" ]; then echo "$BOOTED"; fi ;;
 esac
 exit 0
 """
