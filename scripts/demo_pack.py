@@ -35,6 +35,8 @@ def findings_kept(data):
 
 def pack(runs, out, app, name=None):
     out = Path(out)
+    if not any(next(Path(r).rglob("trace.json"), None) for r in runs):
+        return 0
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)

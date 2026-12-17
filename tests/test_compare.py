@@ -72,6 +72,21 @@ class Compare(unittest.TestCase):
             self.assertIn(row, self.md)
         self.assertNotIn("| copy |", self.md)   # no title: not an improvement
 
+    def test_non_list_issues_and_improvements_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_run(tmp, {"anna": {"score": 4, "issues": "oops", "improvements": 5},
+                            "noah": {"issues": 3, "improvements": {"title": "x"}}})
+            run = compare.load(tmp)
+        self.assertEqual(run["anna"]["issues"], [])
+        self.assertEqual(run["anna"]["areas"], [])
+        self.assertEqual(run["noah"]["issues"], [])
+
+    def test_list_title_is_joined_like_summarize(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write_run(tmp, {"anna": {"issues": [{"title": ["a", "b"], "severity": "Major"}]}})
+            issues = compare.load(tmp)["anna"]["issues"]
+        self.assertEqual(issues, [{"severity": "major", "title": "a, b"}])
+
     def test_empty_runs(self):
         md = compare.render({}, {})
         self.assertIn("0 personas ran both.", md)

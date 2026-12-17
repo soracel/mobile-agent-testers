@@ -203,6 +203,13 @@ class Summary(unittest.TestCase):
             "- [cosmetic] Typo in footer (1: anna)",
         ])
 
+    def test_non_list_improvements_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_run(d, {"anna": {"improvements": 5, "goal_reached": "yes"},
+                          "malik": {"improvements": {"a": 1}, "score": 7}})
+            rows = summarize.load_walkthrough(d)
+        self.assertEqual([(r["persona"], r["goal"], r["ideas"]) for r in rows], [("anna", "yes", [])])
+
     def test_non_string_fields_in_findings_do_not_crash(self):
         with tempfile.TemporaryDirectory() as d:
             write_run(d, {

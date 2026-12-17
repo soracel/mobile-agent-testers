@@ -11,7 +11,7 @@ import sys
 from collections import defaultdict
 from statistics import median
 
-from summarize import AREAS, GOALS, ORDER, cell, number, per_persona, personas_by_id, phone
+from summarize import AREAS, GOALS, ORDER, cell, number, per_persona, personas_by_id, phone, text
 
 SEVERITIES = ("blocker", "major", "minor", "cosmetic")
 
@@ -20,12 +20,13 @@ def load(run_dir):
     """persona -> score, goal reached, actions, issues and improvement areas of one run."""
     run = {}
     for persona, data in per_persona(run_dir):
-        goal = str(data.get("goal_reached") or "").strip().lower()
-        issues = [{"severity": str(i.get("severity") or "?").strip().lower(),
-                   "title": str(i.get("title") or "?").strip()}
-                  for i in data.get("issues") or [] if isinstance(i, dict)]
-        areas = [str(i.get("area") or "").strip().lower()
-                 for i in data.get("improvements") or [] if isinstance(i, dict) and i.get("title")]
+        goal = text(data.get("goal_reached")).lower()
+        found = data.get("issues")
+        issues = [{"severity": text(i.get("severity"), "?").lower(), "title": text(i.get("title"), "?")}
+                  for i in (found if isinstance(found, list) else []) if isinstance(i, dict)]
+        suggested = data.get("improvements")
+        areas = [text(i.get("area")).lower()
+                 for i in (suggested if isinstance(suggested, list) else []) if isinstance(i, dict) and i.get("title")]
         run[persona] = {"score": number(data.get("score")), "actions": number(data.get("actions")),
                         "goal": goal if goal in GOALS else "", "issues": issues,
                         "areas": [a if a in AREAS else "other" for a in areas]}

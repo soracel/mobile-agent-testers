@@ -45,6 +45,17 @@ class DemoPackTest(unittest.TestCase):
         self.assertEqual(run["appName"], "LocalSend")
         self.assertEqual(run["demoNote"], "Run it on your app")
 
+    def test_existing_demo_data_is_kept_when_there_is_nothing_to_pack(self):
+        root = Path(tempfile.mkdtemp())
+        empty = root / "empty"
+        empty.mkdir()
+        out = root / "out"
+        out.mkdir()
+        (out / "keep.txt").write_text("x")
+        rc = demo_pack.main([str(empty), "--app", "https://github.com/a/b", "--out", str(out)])
+        self.assertEqual(rc, 1)
+        self.assertTrue((out / "keep.txt").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

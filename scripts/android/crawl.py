@@ -48,16 +48,16 @@ ERROR = re.compile(r"error|invalid|wrong|required|failed|incorrect|erreur|invali
 
 def value_for(field):
     """A test value chosen from what a field says it wants. Search fields are left empty."""
-    said = f"{field['label']} {field['id']}"
-    if field["password"] or re.search(r"pass|mot de passe|pin\b", said, re.I):
+    said = re.sub(r"([a-z])([A-Z])", r"\1 \2", f"{field['label']} {field['id']}")
+    if field["password"] or re.search(r"(?<![a-z])pass|mot de passe|(?<![a-z])pin\b|pincode", said, re.I):
         return "Map-test-123"
     if re.search(r"mail", said, re.I):
         return "map@example.com"
     if SKIP_FIELD.search(said):
         return None
-    if re.search(r"phone|t[ée]l|mobile", said, re.I):
+    if re.search(r"phone|(?<![a-z])t[ée]l|mobile", said, re.I):
         return "0612345678"
-    if re.search(r"zip|postal|code|age\b|number|num[ée]ro|amount|montant|qty|quantit|year|ann[ée]e", said, re.I):
+    if re.search(r"zip|postal|postcode|barcode|(?<![a-z])code|(?<![a-z])age\b|number|num[ée]ro|amount|montant|qty|quantit|year|ann[ée]e", said, re.I):
         return "42"
     if re.search(r"name|nom|pr[ée]nom", said, re.I):
         return "Map Tester"

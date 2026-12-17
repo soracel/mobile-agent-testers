@@ -153,7 +153,8 @@ def load_walkthrough(run_dir):
     for persona, data in per_persona(run_dir):
         goal = str(data.get("goal_reached") or "").strip().lower()
         ideas = []
-        for i in data.get("improvements") or []:
+        raw = data.get("improvements")
+        for i in raw if isinstance(raw, list) else []:
             if not isinstance(i, dict) or not str(i.get("title") or "").strip():
                 continue
             area, impact = (str(i.get(k) or "").strip().lower() for k in ("area", "impact"))

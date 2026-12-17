@@ -161,6 +161,19 @@ class CrawlTest(unittest.TestCase):
         self.assertIsNone(crawl.value_for(field("Rechercher")))
         self.assertEqual(crawl.value_for(field("Prénom")), "Map Tester")
 
+    def test_values_do_not_match_inside_other_words(self):
+        field = lambda label: {"label": label, "id": "", "password": False}
+        for label in ("Message", "Language", "Encode", "Compass"):
+            self.assertEqual(crawl.value_for(field(label)), "Test", label)
+        self.assertEqual(crawl.value_for(field("Hotel name")), "Map Tester")
+        for label, want in (("Phone", "0612345678"), ("Téléphone", "0612345678"), ("Tel", "0612345678"),
+                            ("Password", "Map-test-123"), ("PIN", "Map-test-123"), ("Postal code", "42"),
+                            ("Age", "42"), ("Numéro", "42"), ("user_age", "42"), ("Postcode", "42"), ("Barcode", "42")):
+            self.assertEqual(crawl.value_for(field(label)), want, label)
+        for rid, want in (("postCode", "42"), ("smsCode", "42"), ("otpCode", "42"), ("userAge", "42"),
+                          ("userPin", "Map-test-123"), ("userPassword", "Map-test-123")):
+            self.assertEqual(crawl.value_for({"label": "", "id": rid, "password": False}), want, rid)
+
     def test_dangerous_names(self):
         named = lambda label, rid="": {"label": label, "id": rid}
         for label in ("Delete account", "Supprimer", "x", "Log out", "Pay now"):
