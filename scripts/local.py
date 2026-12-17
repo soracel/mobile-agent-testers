@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import sys
 
@@ -15,6 +14,7 @@ from codex_runner.session import RestrictionError
 from local_android import run_android
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
+from local_mission import tester_path
 from local_tools import INTERRUPTS, check_host, probe, read_text, tool_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,8 +141,11 @@ def main():
     check_codex(args.model, errors)
     if args.command == "run" and probe("codex", "--version") != VERSION:
         errors.append(f"Install {VERSION} for the restricted tester.")
-    if args.command == "run" and not shutil.which(str(ROOT / "scripts/android/shim/adb")):
-        errors.append("Restore the executable scripts/android/shim/adb before running a local tester.")
+    if args.command == "run":
+        try:
+            tester_path(ROOT)
+        except ValueError as path_error:
+            errors.append(str(path_error))
     actions, minutes = budgets(errors)
     args.brief = check_brief(args.brief, args.bug_report, errors)
     if android:

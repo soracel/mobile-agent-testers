@@ -14,6 +14,15 @@ import ecr_trace
 from local_tools import tool_environment
 
 
+def tester_path(root):
+    shim = root / "scripts/android/shim/adb"
+    path = str(shim.parent) + os.pathsep + os.environ["PATH"]
+    # A path separator in the checkout name can make adb resolve to another tool.
+    if shutil.which("adb", path=path) != str(shim):
+        raise ValueError("Check the executable scripts/android/shim/adb and the checkout path.")
+    return path
+
+
 @dataclass
 class LocalMission:
     root: Path
@@ -62,7 +71,7 @@ class LocalMission:
         device = persona["device"]
         env = tool_environment()
         env.update(device_env)
-        env.update(PATH=str(self.root / "scripts/android/shim") + os.pathsep + env["PATH"],
+        env.update(PATH=tester_path(self.root),
                    ECR_ACTION_LOG=str(log), COLOR_FILTER=device.get("color_filter") or "",
                    MOBILE_PLATFORM="android", PERSONA=pid,
                    MODEL=self.args.model.removeprefix("codex:"), APP_ID=app_id, GEO=",".join(map(str, persona["geo"])))

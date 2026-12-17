@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -303,3 +304,14 @@ esac
         self.assertTrue((folder / "actions.tsv").is_file())
         self.assertFalse((folder / "trace.json").exists())
         self.assertNotIn("shell input text", (self.work / "device.log").read_text())
+
+    def test_checkout_path_cannot_redirect_device_commands_to_a_fallback_adb(self):
+        self.prepare_emulator()
+        checkout = self.work / "project:android"
+        checkout.mkdir()
+        shutil.copytree(self.work / "scripts", checkout / "scripts")
+        for name in ("personas.json", "AGENT_BRIEF.md"):
+            shutil.copyfile(self.work / name, checkout / name)
+        self.command[1] = str(checkout / "scripts/local.py")
+        self.assertIn("shim", self.launch(status=1))
+        self.assertFalse((self.work / "create").exists())
