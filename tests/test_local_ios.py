@@ -22,13 +22,17 @@ case "$*" in
  minos 18.4.1" ;;
   "simctl create "*)
     echo "$3" > "$HOME/name"
+    mkdir -p "$HOME/Library/Developer/CoreSimulator/Devices/ASSIGNED_UDID/data/Library/Preferences"
     echo "ASSIGNED_UDID" ;;
   "simctl list -j devices "*) echo '{"devices":{}}' ;;
   "simctl list -j devices")
     printf '{"devices":{"com.apple.CoreSimulator.SimRuntime.iOS-18-4-1":[
       {"name":"existing","udid":"CCCCCCCC-1111-2222-3333-DDDDDDDDDDDD"},
-      {"name":"%s","udid":"ASSIGNED_UDID","deviceTypeIdentifier":"id.iPhone SE (3rd generation)"}
-    ]}}' "$(cat "$HOME/name")" ;;
+      {"name":"%s","udid":"ASSIGNED_UDID","deviceTypeIdentifier":"id.iPhone SE (3rd generation)",
+       "dataPath":"%s/Library/Developer/CoreSimulator/Devices/ASSIGNED_UDID/data","state":"Shutdown"}
+    ]}}' "$(cat "$HOME/name")" "$HOME" ;;
+  "simctl boot ASSIGNED_UDID "*)
+    cp -R "$HOME/Library/Developer/CoreSimulator/Devices/ASSIGNED_UDID/data/Library/Preferences" "$HOME/at-boot" ;;
   "simctl install ASSIGNED_UDID "*)
     test -x "$4/Shop" || exit 1
     echo "$4" > "$HOME/installed" ;;
@@ -123,12 +127,17 @@ class LocalIOS(LocalRun):
         for option in (f"boot {UDID} --arch=arm64", f"ui {UDID} appearance dark",
                        f"ui {UDID} content_size accessibility-extra-extra-extra-large",
                        f"ui {UDID} increase_contrast enabled", f"location {UDID} set 59.3293,18.0686",
-                       f"spawn {UDID} defaults write -g AppleLanguages -array sv-SE",
-                       f"spawn {UDID} defaults write -g AppleLocale -string sv_SE",
-                       f"spawn {UDID} defaults write -g AppleKeyboards -array en_US@sw=QWERTY;hw=US",
-                       f"spawn {UDID} defaults write com.apple.Accessibility ReduceMotionEnabled -bool true",
                        f"launch {UDID} com.example.shop", f"shutdown {UDID}", f"delete {UDID}"):
             self.assertIn("xcrun simctl " + option, self.commands)
+        prefs = self.work / "at-boot"
+        settings = plistlib.loads((prefs / ".GlobalPreferences.plist").read_bytes())
+        self.assertEqual(settings["AppleLanguages"], ["sv-SE"])
+        self.assertEqual(settings["AppleLocale"], "sv_SE")
+        self.assertEqual(settings["AppleKeyboards"], ["en_US@sw=QWERTY;hw=US"])
+        motion = f"xcrun simctl spawn {UDID} defaults write com.apple.Accessibility ReduceMotionEnabled -bool true"
+        self.assertLess(self.commands.index(f"xcrun simctl ui {UDID} increase_contrast enabled"),
+                        self.commands.index(motion))
+        self.assertLess(self.commands.index(motion), self.commands.index(f"xcrun simctl launch {UDID} com.example.shop"))
         self.assertIn(f"axe tap -x 250 -y 520 --udid {UDID}", self.commands)
         requests = self.assert_restricted_session()
         prompt = requests[0]["input"][0]["content"][0]["text"]
@@ -273,3 +282,15 @@ sys.addaudithook(interrupt_removal)
                     executable(self.bin / "xcrun", DEVICE.replace("minos 18.4.1", "minos 18.4.2"))
                 self.assertIn("iOS", self.launch(status=1))
                 self.assertFalse((self.work / "name").exists())
+
+    def test_redirected_simulator_preferences_cannot_change_mac_preferences(self):
+        host = self.work / "Library/Preferences"
+        host.mkdir(parents=True)
+        original = plistlib.dumps({"AppleLocale": "de_CH"})
+        (host / ".GlobalPreferences.plist").write_bytes(original)
+        guest = self.work / "Library/Developer/CoreSimulator/Devices" / UDID / "data/Library"
+        guest.mkdir(parents=True)
+        (guest / "Preferences").symlink_to(host)
+        self.assertIn("preferences", self.launch(status=1))
+        self.assertEqual((host / ".GlobalPreferences.plist").read_bytes(), original)
+        self.assertFalse(any("simctl boot " in line for line in self.commands))
