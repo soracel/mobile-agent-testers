@@ -11,7 +11,7 @@ import subprocess
 import time
 
 import ecr_trace
-from local_build import valid_apk
+from local_build import PreparedApp
 from local_devices import NETWORK_DELAY
 from local_mission import SetupError
 from local_tools import android_sdk, defer_interrupts, tool_environment
@@ -197,16 +197,10 @@ def save_trace(pid, app_id):
                     "--agent-output", "results/agent-output.json"])
 
 
-def run_android(mission, persona, log, *, tools, package):
-    work, args = mission.work, mission.args
-    emulator = Emulator(tools, work, log)
-    apk = work / "app.apk"
-    shutil.copyfile(args.apk_path, apk)
-    app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
-    if not valid_apk(apk) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
-        raise SetupError("Cannot verify the Android APK and its package name.")
+def run_android(mission, persona, log, *, app: PreparedApp, tools, package):
+    emulator = Emulator(tools, mission.work, log)
     with emulator.start(persona["device"], package):
-        emulator.launch(persona, apk, app_id, args.block_hosts)
+        emulator.launch(persona, app.path, app.identifier, mission.args.block_hosts)
         actions = mission.results / persona["id"] / "actions.tsv"
         actions.parent.mkdir()
         actions.touch()
@@ -219,4 +213,4 @@ def run_android(mission, persona, log, *, tools, package):
             settings += " High contrast text on."
         if device.get("network"):
             settings += f" {device['network']} network."
-        mission.test(persona, env, app_id, settings, on_complete=save_trace)
+        mission.test(persona, env, app.identifier, settings, on_complete=save_trace)

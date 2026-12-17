@@ -59,14 +59,14 @@ class MobileFixture(unittest.TestCase):
         self.provider_error: dict = {}
         self.cli: dict = {}
 
-    def screens(self, count, raw: tuple[int, int], resized: tuple[int, int]):
+    def screens(self, count, raw: tuple[int, int], resized: tuple[int, int], *, platform=None):
         for n in range(1, count + 1):
             (self.work / f"screen-{n}.png").write_bytes(png(*raw, n * 25))
         # The default suite also runs on bare Python without Pillow.
         try:
             import PIL.Image  # noqa: F401
         except ImportError:
-            pillow = self.work / "scripts" / self.platform / "PIL"
+            pillow = self.work / "scripts" / (platform or self.platform) / "PIL"
             pillow.mkdir(exist_ok=True)
             for n in range(1, count + 1):
                 (self.work / f"resized-{n}.png").write_bytes(png(*resized, n * 25))
@@ -109,7 +109,7 @@ class LocalRun(MobileFixture):
     def launch(self, *args, status=0):
         self.write_plan()
         proc = subprocess.run([*self.command, *args], cwd=self.work, env=self.env,
-                              text=True, capture_output=True, timeout=30)
+                              text=True, capture_output=True, timeout=60)
         output = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, status, output)
         self.assertNotIn("private", output)

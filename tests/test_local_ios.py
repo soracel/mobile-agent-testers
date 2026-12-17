@@ -265,8 +265,8 @@ esac
         self.assertTrue((run / "sven/results/sven/01.png").is_file())
         self.assertTrue((run / "sven/results/agent-events.jsonl").is_file())
 
-    def test_rejected_build_or_api_credentials_never_provision_or_start_a_session(self):
-        self.assertIn("without build options", self.launch("--ios-build", "touch unexpected", status=1))
+    def test_empty_build_or_api_credentials_never_provision_or_start_a_session(self):
+        self.assertIn("Supply a command", self.launch("--ios-build", " ", status=1))
         self.env["OPENAI_API_KEY"] = "private-key"
         self.assertIn("OPENAI_API_KEY", self.launch(status=1))
         self.assertFalse((self.work / "name").exists())

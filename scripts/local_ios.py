@@ -5,12 +5,11 @@ from pathlib import Path
 import plistlib
 import re
 import secrets
-import shutil
 import subprocess
 import tempfile
 import time
 
-from local_build import simulator_bundle_id
+from local_build import PreparedApp
 from local_devices import SimulatorTarget
 from local_mission import LocalMission, SetupError
 from local_tools import defer_interrupts, probe, tool_environment
@@ -169,18 +168,13 @@ class Simulator:
         raise SetupError(f"Cannot verify the launched app in the foreground after {timeout} seconds. {reason}.")
 
 
-def run_ios(mission: LocalMission, persona, log, *, target: SimulatorTarget):
-    app = mission.work / "Test.app"
-    shutil.copytree(mission.args.ios_app_path, app, symlinks=True)
-    bundle = simulator_bundle_id(app, target.version)
-    if not bundle:
-        raise SetupError("Cannot verify the prebuilt Simulator app and its bundle identifier.")
+def run_ios(mission: LocalMission, persona, log, *, app: PreparedApp, target: SimulatorTarget):
     simulator = Simulator(log)
     with simulator.start(target, persona):
-        simulator.simctl("install", simulator.udid, str(app), timeout=120)
+        simulator.simctl("install", simulator.udid, str(app.path), timeout=120)
         if not all(host_blocked(host) for host in mission.args.block_hosts):
             raise SetupError("Could not verify existing IPv4 and IPv6 host blocks. App launch cancelled.")
-        simulator.launch(bundle)
+        simulator.launch(app.identifier)
         device = persona["device"]
         settings = (f"Device: {device['simulator']}, iOS {target.release}, text size {device['text_size']}, "
                     f"theme {device['theme']}, language {persona['locale']}.")
@@ -188,4 +182,4 @@ def run_ios(mission: LocalMission, persona, log, *, target: SimulatorTarget):
             settings += " Increase contrast on."
         if device.get("reduce_motion"):
             settings += " Reduce motion on."
-        mission.test(persona, {"UDID": simulator.udid}, bundle, settings)
+        mission.test(persona, {"UDID": simulator.udid}, app.identifier, settings)

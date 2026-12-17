@@ -2,17 +2,17 @@
 from argparse import Namespace
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import traceback
 
 import agent_status
 from codex_runner import run
-from local_tools import defer_interrupts, tool_environment
+from local_tools import temporary_workspace, tool_environment
 
 
 class SetupError(Exception):
@@ -88,29 +88,21 @@ def summarize(root, run_dir, log):
                        env=tool_environment(), stdout=output, stderr=log, check=True)
 
 
-def run_local(root, args, persona, launch, **device_options):
-    runs = root / "runs"
-    runs.mkdir(exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
+def run_persona(root, run, args, persona, launch, **device_options):
     results = run / persona["id"] / "results"
     results.mkdir(parents=True)
-    print(f"Private results: runs/{run.name}/", flush=True)
+    # The runner replaces this record with its measured outcome. An interrupt
+    # during device setup can occur before even the first CLI event exists.
+    status = dict(agent="codex", persona=persona["id"], model=args.model.removeprefix("codex:"), status="incomplete")
+    (results / "agent-output.json").write_text(json.dumps(status) + "\n")
     with (results / "device.log").open("wb", buffering=0) as log:
         try:
-            tmp = tempfile.TemporaryDirectory()
-            try:
-                mission = LocalMission(root, Path(tmp.name), results, args)
+            with temporary_workspace() as work:
+                mission = LocalMission(root, work, results, args)
                 launch(mission, persona, log, **device_options)
-            finally:
-                with defer_interrupts():
-                    tmp.cleanup()
-            summarize(root, run, log)
-        except SetupError as error:
-            print(error)
-            return 1
+        except SetupError:
+            raise
         except Exception:
             log.write(traceback.format_exc().encode())
             platform = "iOS" if persona["platform"] == "ios" else "Android"
-            print(f"{platform} run failed. Check the saved device.log.")
-            return 1
-    return 0
+            raise SetupError(f"{platform} run failed. Check the saved device.log.")

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+import tempfile
 from typing import Optional
 
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
@@ -19,6 +20,16 @@ def defer_interrupts():
         yield
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+@contextmanager
+def temporary_workspace():
+    tmp = tempfile.TemporaryDirectory()
+    try:
+        yield Path(tmp.name)
+    finally:
+        with defer_interrupts():
+            tmp.cleanup()
 
 
 def android_sdk() -> Path:

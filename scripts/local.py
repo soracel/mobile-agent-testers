@@ -1,4 +1,4 @@
-"""Check local prerequisites or run one persona against a prebuilt APK or Simulator app."""
+"""Check local prerequisites or run Android and iOS personas sequentially."""
 import argparse
 import json
 import os
@@ -7,17 +7,19 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
+import traceback
 
 from codex_runner.briefs import check_custom
 from codex_runner.cli import VERSION, chatgpt_login, model_catalog, valid_model_id
 from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
 from local_android import run_android, tester_path
-from local_build import check_builds
+from local_build import check_builds, prepare_apps
 from local_devices import android_devices, ios_devices
 from local_ios import run_ios
-from local_mission import run_local
-from local_tools import INTERRUPTS, check_host, probe, read_text, tool_environment
+from local_mission import SetupError, run_persona, summarize
+from local_tools import INTERRUPTS, check_host, defer_interrupts, probe, read_text, temporary_workspace, tool_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVACY = """Local results stay in plaintext under runs/ (Git-ignored). No artifacts are uploaded.
@@ -130,6 +132,34 @@ def interrupted(signum, frame):
     raise SystemExit(128 + signum)
 
 
+def run_local(args, inputs, android, ios, tools, packages, targets):
+    runs = ROOT / "runs"
+    runs.mkdir(exist_ok=True)
+    run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
+    print(f"Private results: runs/{run.name}/", flush=True)
+    with (run / "local.log").open("wb", buffering=0) as log:
+        try:
+            with temporary_workspace() as work:
+                apps = prepare_apps(args.app_dir, inputs, work, run, tools, targets)
+                try:
+                    for persona in android:
+                        run_persona(ROOT, run, args, persona, run_android, app=apps["android"],
+                                    tools=tools, package=packages[persona["id"]])
+                    for persona in ios:
+                        run_persona(ROOT, run, args, persona, run_ios, app=apps["ios"], target=targets[persona["id"]])
+                finally:
+                    with defer_interrupts():
+                        summarize(ROOT, run, log)
+        except SetupError as error:
+            print(error)
+            return 1
+        except Exception:
+            log.write(traceback.format_exc().encode())
+            print("Local run failed. Check the saved local.log.")
+            return 1
+    return 0
+
+
 def main():
     parser = LocalParser(description=__doc__, epilog=PRIVACY, allow_abbrev=False)
     parser.add_argument("command", choices=["check", "run"])
@@ -154,11 +184,9 @@ def main():
     ios = select(personas, "ios", args.ios, errors)
     if not android and not ios:
         errors.append("Select at least one persona with --android or --ios.")
-    if args.command == "run" and (len(android) + len(ios) != 1
-                                  or bool(android) != bool(args.apk_path) or bool(ios) != bool(args.ios_app_path)
-                                  or args.android_build is not None or args.ios_build is not None):
-        errors.append("For run, select one persona with --android and --apk-path or --ios and "
-                      "--ios-app-path without build options.")
+    # Each persona owns one results directory, including on case-insensitive Macs.
+    if len({p["id"].casefold() for p in android + ios}) != len(android) + len(ios):
+        errors.append("Select each persona only once. IDs must be distinct ignoring case.")
     check_host(errors)
     check_codex(args.model, errors, running=args.command == "run")
     if args.command == "run" and android:
@@ -168,10 +196,9 @@ def main():
             errors.append(str(path_error))
     actions, minutes = budgets(errors)
     args.brief = check_brief(args.brief, args.bug_report, errors)
-    if android:
-        tools, packages = android_devices(android, errors)
+    tools, packages = android_devices(android, errors) if android else ({}, {})
     targets = ios_devices(ios, errors) if ios else {}
-    check_builds(args, android, ios, errors, ios_targets=targets)
+    inputs = check_builds(args, android, ios, errors, ios_targets=targets)
 
     if errors:
         sys.stdout.flush()
@@ -184,9 +211,7 @@ def main():
         os.umask(0o077)
         for sig in INTERRUPTS:
             signal.signal(sig, interrupted)
-        if ios:
-            return run_local(ROOT, args, ios[0], run_ios, target=targets[ios[0]["id"]])
-        return run_local(ROOT, args, android[0], run_android, tools=tools, package=packages[android[0]["id"]])
+        return run_local(args, inputs, android, ios, tools, packages, targets)
     return 0
 
 
