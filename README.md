@@ -43,9 +43,9 @@ Codex in GitHub Actions uses [OpenAI API billing](https://help.openai.com/en/art
 
 ## Quick start
 
-On an Apple Silicon Mac, you can [check local prerequisites](docs/local.md)
-for Android and iOS together using your ChatGPT sign-in. This check needs
-no GitHub setup and runs no missions.
+On an Apple Silicon Mac, you can [test a prebuilt Android APK](docs/local.md)
+with one persona using your ChatGPT sign-in. You can also check Android
+and iOS prerequisites together. Both commands work without GitHub setup.
 
 For Codex, start from a fork with the Codex workflow and run `./setup.sh`
 or `.\setup.ps1` in your clone. If the fork is already configured, skip to

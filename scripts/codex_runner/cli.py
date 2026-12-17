@@ -20,6 +20,18 @@ def valid_model_id(model):
     return isinstance(model, str) and model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model) is not None
 
 
+def chatgpt_login(cli, env):
+    """Check the same saved login at preflight and again when starting the mission."""
+    if "CODEX_HOME" in os.environ:
+        env["CODEX_HOME"] = os.environ["CODEX_HOME"]
+    try:
+        login = subprocess.run([cli, "login", "status"], env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+        return login.returncode == 0 and login.stdout.strip() == b"Logged in using ChatGPT"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def pinned_cli(env):
     cli = shutil.which("codex")
     # The npm entry point uses /usr/bin/env node. Hosted macOS installs
@@ -32,11 +44,19 @@ def pinned_cli(env):
     return cli
 
 
+def model_catalog(cli, env, *, bundled, cwd=None):
+    args = [cli, "debug", "models"]
+    if bundled:
+        args.append("--bundled")
+    catalog = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, check=True, timeout=15)
+    return json.loads(catalog.stdout)["models"]
+
+
 def command(cli, work, port, env, session, device, chatgpt=True):
     # Take only the pinned model, with no shell, file editing or deferred tools.
-    catalog = subprocess.run([cli, "debug", "models", "--bundled"], cwd=work,
-                             env=env, capture_output=True, check=True, timeout=15)
-    model, = [m for m in json.loads(catalog.stdout)["models"] if m["slug"] == session.model]
+    catalog = model_catalog(cli, env, bundled=True, cwd=work)
+    model, = [m for m in catalog if m["slug"] == session.model]
     model.update(shell_type="disabled", apply_patch_tool_type=None, supports_search_tool=False,
                  experimental_supported_tools=[], use_responses_lite=False)
     model.pop("tool_mode", None)

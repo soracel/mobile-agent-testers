@@ -40,7 +40,9 @@ class LocalCheck(unittest.TestCase):
                      "pod", "node", "npm", "npx", "brew", "sdkmanager", "gh", "claude"):
             self.tool(name)
         self.tool("uname", "-sm", "Darwin arm64")
-        self.tool("codex", "login status", "Logged in using ChatGPT", stderr=True)
+        models = json.dumps({"models": [{"slug": "test-model", "input_modalities": ["text", "image"]}]})
+        self.tool("codex", "login status", "Logged in using ChatGPT",
+                  extra={"debug models": models, "debug models --bundled": models})
         self.tool("avdmanager", "list device -c", "Nexus 5\npixel_7")
         self.image = self.home / "sdk/system-images/android-34/google_apis/arm64-v8a/system.img"
         self.image.parent.mkdir(parents=True)
@@ -110,6 +112,20 @@ class LocalCheck(unittest.TestCase):
                 self.assertIn("ChatGPT", output)
                 self.assertIn("codex login", output)
                 self.assertNotIn("SECRET", output)
+
+    def test_local_model_needs_image_support_in_both_codex_catalogs(self):
+        def inventory(slug):
+            return json.dumps({"models": [{"slug": slug, "input_modalities": ["text", "image"]},
+                                           {"slug": "text-only", "input_modalities": ["text"]}]})
+
+        self.tool("codex", "login status", "Logged in using ChatGPT",
+                  extra={"debug models": inventory("account-only"),
+                         "debug models --bundled": inventory("bundled-only")})
+        for selected in ("bundled-only", "account-only", "text-only"):
+            with self.subTest(selected=selected):
+                output = self.check("--android", "malik", model="codex:" + selected)
+                self.assertIn("image", output)
+                self.assertIn("codex debug models", output)
 
     def test_conflicting_billing_and_invalid_mission_settings_are_reported_together(self):
         self.env.update(OPENAI_API_KEY="SECRET", CODEX_API_KEY="SECRET", CODEX_ACCESS_TOKEN="SECRET",

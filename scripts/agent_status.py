@@ -27,6 +27,8 @@ PROBLEMS = {
     "incomplete": ("warning", "incomplete", "Check the saved Codex events and device diagnostics."),
     "codex_auth": ("warning", "incomplete (authentication rejected)",
                    "Check the OpenAI credentials. In Actions, update OPENAI_API_KEY."),
+    "codex_model_unavailable": ("warning", "incomplete (model unavailable)",
+                                "Select an image-capable Codex model available to this account."),
     "codex_quota": ("warning", "incomplete (quota exhausted)",
                     "Check the account's usage limits and billing before retrying."),
     "codex_rate_limit": ("warning", "incomplete (rate limited)",

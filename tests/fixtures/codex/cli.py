@@ -7,11 +7,20 @@ import sys
 from urllib.request import Request, urlopen
 
 home = Path.home()
+if sys.argv[1:] == ["login", "status"]:
+    assert Path(os.environ["CODEX_HOME"]) == home / "login"
+    print("Logged in using ChatGPT", file=sys.stderr)
+    sys.exit()
 if "--version" in sys.argv:
     print("codex-cli 0.177.1")
     sys.exit()
 if "debug" in sys.argv:
-    print(json.dumps({"models": [{"slug": "gpt-5.5"}]}))
+    models = ["gpt-6.2-sol"]
+    if "--bundled" in sys.argv:
+        models.append("gpt-5.5")
+    else:
+        assert Path(os.environ["CODEX_HOME"]) == home / "login"
+    print(json.dumps({"models": [{"slug": slug, "input_modalities": ["text", "image"]} for slug in models]}))
     sys.exit()
 
 print("private CLI diagnostic: Invalid API key", file=sys.stderr)
@@ -29,6 +38,9 @@ for i, arg in enumerate(sys.argv):
 provider = "model_providers." + config["model_provider"] + "."
 headers = {k.split(".")[-1]: os.environ[v] for k, v in config.items()
            if k.startswith(provider + "env_http_headers.")}
+if config[provider + "requires_openai_auth"]:
+    assert Path(os.environ["CODEX_HOME"]) == home / "login"
+    headers["Authorization"] = "Bearer private-saved-login"
 assert config["mcp_servers.device.required"]
 server = subprocess.Popen([config["mcp_servers.device.command"], *config["mcp_servers.device.args"]],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
@@ -79,6 +91,13 @@ while True:
     text, image = reply["content"]
     output = [dict(type="input_text", text=text["text"]),
               dict(type="input_image", image_url="data:image/png;base64," + image["data"])]
+    if cli.get("replace_after_screen"):
+        (Path((home / "avds").read_text().strip()) / "name").write_text("other-emulator\n")
+    if cli.get("interrupt_after_screen"):
+        import signal, time
+        (home / "cli.pid").write_text(str(os.getpid()))
+        os.kill(os.getppid(), signal.SIGTERM)
+        time.sleep(10)
     inputs.append(dict(type="function_call_output", call_id=item["call_id"], output=output))
     emit("item.completed", item=dict(call, status="completed"))
 server.stdin.close()

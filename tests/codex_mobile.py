@@ -31,7 +31,7 @@ def executable(path, source):
     path.chmod(0o755)
 
 
-class Exploration(unittest.TestCase):
+class MobileFixture(unittest.TestCase):
     platform: str
     persona: str
     settings: dict
@@ -83,10 +83,17 @@ class open:
         assert size == {resized}
         return self
     def save(self, path):
-        number = Path("count").read_text().strip()
-        shutil.copy(f"resized-{{number}}.png", path)
+        number = (Path.home() / "count").read_text().strip()
+        shutil.copy(Path.home() / f"resized-{{number}}.png", path)
 """)
 
+    def write_plan(self):
+        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
+                    cli=self.cli)
+        (self.work / "plan.json").write_text(json.dumps(plan))
+
+
+class Exploration(MobileFixture):
     def explore(self, expected_exit=0, *, workflow=None, **options):
         env = dict(PATH=f"{self.bin}:{os.defpath}", HOME=str(self.work), RUNNER_TEMP=str(self.work))
         if workflow:
@@ -105,9 +112,7 @@ class open:
         (self.work / "requests.jsonl").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
-        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
-                    cli=self.cli)
-        (self.work / "plan.json").write_text(json.dumps(plan))
+        self.write_plan()
         proc = subprocess.run(command, cwd=self.work, env=env, text=True, capture_output=True, timeout=30)
         self.public = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, expected_exit, self.public)
