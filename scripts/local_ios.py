@@ -39,18 +39,28 @@ class Simulator:
                                 stdout=subprocess.PIPE, stderr=self.log, timeout=timeout, check=True)
         return result.stdout.decode().strip()
 
+    def find_created(self, name):
+        # The inventory can lag creation. Filter in memory because simctl's
+        # name filter can miss exact matches. Never save other device details.
+        for delay in (0, 0.5, 1):
+            time.sleep(delay)
+            try:
+                inventory = json.loads(self.simctl("list", "-j", "devices"))["devices"]
+                owned = [(r, d) for r, devices in inventory.items() for d in devices if d["name"] == name]
+            except (subprocess.SubprocessError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+            if len(owned) == 1:
+                return owned[0]
+        raise SetupError("Cannot identify the new Simulator. Check Xcode for the name saved in device.log.")
+
     def create(self, target):
         name = "tester_" + secrets.token_hex(10)
+        self.log.write(f"Simulator: {name}\n".encode())
         try:
             created = self.simctl("create", name, target.device_type, target.runtime, timeout=90)
         finally:
-            # Even a failed create may leave a device. Find the unique random
-            # name in memory because simctl's name filter can miss exact matches.
-            inventory = json.loads(self.simctl("list", "-j", "devices"))["devices"]
-            owned = [(runtime, d) for runtime, devices in inventory.items() for d in devices if d["name"] == name]
-            if len(owned) != 1:
-                raise SetupError("Cannot identify the new Simulator. Check Xcode's device list.")
-            runtime, device = owned[0]
+            # Even a failed create may leave a device that we must delete.
+            runtime, device = self.find_created(name)
             if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", device["udid"]):
                 raise SetupError("Invalid Simulator identifier.")
             self.udid = device["udid"]
@@ -76,11 +86,15 @@ class Simulator:
 
     def boot(self):
         self.simctl("boot", self.udid, "--arch=arm64")
-        self.simctl("bootstatus", self.udid, timeout=180)
+        try:
+            self.simctl("bootstatus", self.udid, timeout=300)
+        except subprocess.TimeoutExpired as error:
+            self.log.write(error.output or b"")
+            raise SetupError("Timed out waiting for the Simulator to boot. Check the saved device.log.") from error
 
     def configure(self, persona):
         def write(*args):
-            self.simctl("spawn", self.udid, "defaults", "write", *args)
+            self.simctl("spawn", self.udid, "defaults", "write", *args, timeout=90)
 
         device = persona["device"]
         locale = persona["locale"]
@@ -128,10 +142,10 @@ class Simulator:
         raise SetupError("Cannot verify the launched app in the foreground. Check AXe and the Simulator app.")
 
 
-def run_ios(mission: LocalMission, persona, log, target: SimulatorTarget):
+def run_ios(mission: LocalMission, persona, log, *, target: SimulatorTarget):
     app = mission.work / "Test.app"
     shutil.copytree(mission.args.ios_app_path, app, symlinks=True)
-    bundle = simulator_bundle_id(app)
+    bundle = simulator_bundle_id(app, target.version)
     if not bundle:
         raise SetupError("Cannot verify the prebuilt Simulator app and its bundle identifier.")
     simulator = Simulator(log)

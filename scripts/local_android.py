@@ -10,10 +10,20 @@ import socket
 import subprocess
 import time
 
-from local_build import prebuilt
+import ecr_trace
+from local_build import valid_apk
 from local_devices import NETWORK_DELAY
 from local_mission import SetupError
 from local_tools import android_sdk, defer_interrupts, tool_environment
+
+
+def tester_path(root):
+    shim = root / "scripts/android/shim/adb"
+    path = str(shim.parent) + os.pathsep + os.environ["PATH"]
+    # A path separator in the checkout name can make adb resolve to another tool.
+    if shutil.which("adb", path=path) != str(shim):
+        raise ValueError("Check the executable scripts/android/shim/adb and the checkout path.")
+    return path
 
 
 class Emulator:
@@ -181,14 +191,32 @@ class Emulator:
             raise SetupError("Could not verify the APK's package in the foreground.")
 
 
-def run_android(mission, persona, log, tools, package):
+def save_trace(pid, app_id):
+    # Text can be noted before dispatch. Only replay a verified mission.
+    ecr_trace.main([f"results/{pid}", "--persona", pid, "--app-id", app_id,
+                    "--agent-output", "results/agent-output.json"])
+
+
+def run_android(mission, persona, log, *, tools, package):
     work, args = mission.work, mission.args
     emulator = Emulator(tools, work, log)
     apk = work / "app.apk"
     shutil.copyfile(args.apk_path, apk)
     app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
-    if not prebuilt(apk, "android") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
+    if not valid_apk(apk) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
         raise SetupError("Cannot verify the Android APK and its package name.")
     with emulator.start(persona["device"], package):
         emulator.launch(persona, apk, app_id, args.block_hosts)
-        mission.android(persona, emulator.tester_environment(), app_id)
+        actions = mission.results / persona["id"] / "actions.tsv"
+        actions.parent.mkdir()
+        actions.touch()
+        env = emulator.tester_environment()
+        env.update(PATH=tester_path(mission.root), ECR_ACTION_LOG=str(actions))
+        device = persona["device"]
+        settings = (f"Device: {device['name']}, font scale x{device['font_scale']}, theme {device['theme']}, "
+                    f"language {persona['locale']}.")
+        if device.get("increase_contrast"):
+            settings += " High contrast text on."
+        if device.get("network"):
+            settings += f" {device['network']} network."
+        mission.test(persona, env, app_id, settings, on_complete=save_trace)

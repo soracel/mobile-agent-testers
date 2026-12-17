@@ -4,11 +4,10 @@ import os
 from pathlib import Path
 import plistlib
 import struct
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_mobile import MobileFixture, executable  # noqa: E402
+from codex_mobile import LocalRun, executable  # noqa: E402
 from test_local import runtime  # noqa: E402
 
 MODEL = "iPhone SE (3rd generation)"
@@ -19,7 +18,8 @@ env | grep -E 'KEY|TOKEN|MOBILE_SESSION|CODEX_HOME' >> "$HOME/leaks"
 echo 'private device diagnostic' >&2
 case "$*" in
   "simctl list -j runtimes") cat "$HOME/runtimes" ;;
-  "vtool -arch arm64 -show-build "*/Shop) test -x "$5" && echo " platform IOSSIMULATOR" ;;
+  "vtool -arch arm64 -show-build "*/Shop) test -x "$5" && echo " platform IOSSIMULATOR
+ minos 18.4.1" ;;
   "simctl create "*)
     echo "$3" > "$HOME/name"
     echo "ASSIGNED_UDID" ;;
@@ -47,24 +47,20 @@ esac
 """.replace("ASSIGNED_UDID", UDID)
 
 
-class LocalIOS(MobileFixture):
+class LocalIOS(LocalRun):
     platform = "ios"
     persona = "sven"
 
     def setUp(self):
         super().setUp()
         self.screens(2, (750, 1334), (375, 667))
-        self.env = dict(HOME=str(self.work), TMPDIR=str(self.work), PATH=f"{self.bin}:{os.defpath}",
-                        PYTHONPATH=f"{self.work}:{self.work}/scripts/ios", CODEX_HOME=str(self.work / "login"),
-                        UDID="unrelated", ANTHROPIC_API_KEY="private-other")
-        (self.work / "login").mkdir()
+        self.env.update(UDID="unrelated")
         self.app = self.work / "private Shop.app"
         self.app.mkdir()
         self.info = dict(CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
                          CFBundleSupportedPlatforms=["iPhoneSimulator"])
         executable(self.app / "Shop", "prebuilt simulator executable")
-        executable(self.bin / "uname", "#!/bin/sh\necho Darwin arm64\n")
-        for name in ("gh", "curl", "npm", "pod", "xcodebuild", "claude", "sudo", "pfctl", "defaults", "dscacheutil"):
+        for name in ("pod", "xcodebuild", "sudo", "pfctl", "defaults", "dscacheutil"):
             executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
         self.runtimes = [runtime("18.4.1", MODEL), runtime("26.0", MODEL),
                          runtime("18.5", MODEL) | {"supportedArchitectures": ["x86_64"]}]
@@ -74,16 +70,9 @@ class LocalIOS(MobileFixture):
                         "--model", "codex:gpt-6.2-sol", "--ios-app-path", self.app.name]
 
     def launch(self, *args, status=0):
-        self.write_plan()
         (self.app / "Info.plist").write_bytes(plistlib.dumps(self.info))
         (self.work / "runtimes").write_text(json.dumps({"runtimes": self.runtimes}))
-        proc = subprocess.run([*self.command, *args], cwd=self.work, env=self.env,
-                              text=True, capture_output=True, timeout=30)
-        output = proc.stdout + proc.stderr
-        self.assertEqual(proc.returncode, status, output)
-        self.assertNotIn("private", output)
-        self.assertNotIn("Traceback", output)
-        self.assertFalse((self.work / "unexpected").exists())
+        output = super().launch(*args, status=status)
         self.assertEqual((self.work / "leaks").read_text(), "")
         self.commands = (self.work / "device.log").read_text().splitlines()
         if (self.work / "name").exists():
@@ -141,13 +130,10 @@ class LocalIOS(MobileFixture):
                        f"launch {UDID} com.example.shop", f"shutdown {UDID}", f"delete {UDID}"):
             self.assertIn("xcrun simctl " + option, self.commands)
         self.assertIn(f"axe tap -x 250 -y 520 --udid {UDID}", self.commands)
-        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
-        requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
-        self.assertEqual([t["name"] for t in requests[0]["tools"]], ["mcp__device"])
+        requests = self.assert_restricted_session()
         prompt = requests[0]["input"][0]["content"][0]["text"]
-        for detail in ("sv-SE", "iOS 18.4.1", "com.example.shop", "1 actions and 7 minutes", "points"):
+        for detail in ("sv-SE", "iOS 18.4.1", "com.example.shop", "points"):
             self.assertIn(detail, prompt)
-        self.assertEqual(requests[-1]["tools"], [])
         run, = (self.work / "runs").iterdir()
         self.assertEqual(run.stat().st_mode & 0o077, 0)
         self.assertIn("1 complete, 0 incomplete", (run / "SUMMARY.md").read_text())
@@ -254,3 +240,36 @@ esac
         self.launch(status=1)
         self.assertFalse(any("simctl boot " in line for line in self.commands))
         self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+
+    def test_temporary_inventory_failure_does_not_orphan_the_new_device(self):
+        before_list = '"simctl list -j devices")'
+        executable(self.bin / "xcrun", DEVICE.replace(before_list, before_list + """
+    if [ ! -e "$HOME/retry" ]; then touch "$HOME/retry"; exit 1; fi"""))
+        self.host_resolver()
+        self.assertIn("block", self.launch("--block-hosts", "missing.example", status=1))
+        self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+
+    def test_ctrl_c_during_removal_of_the_app_copy_finishes_cleanup(self):
+        # Send a real signal at the filesystem boundary, after deleting the device.
+        with (self.work / "sitecustomize.py").open("a") as hooks:
+            hooks.write("""
+import os, signal, sys
+def interrupt_removal(event, args):
+    if event == "shutil.rmtree" and (Path.home() / "deleted").exists():
+        if Path(args[0]) == Path((Path.home() / "installed").read_text().strip()).parent:
+            os.kill(os.getpid(), signal.SIGINT)
+sys.addaudithook(interrupt_removal)
+""")
+        self.host_resolver()
+        self.assertIn("interrupted", self.launch("--block-hosts", "missing.example", status=130))
+
+    def test_bundle_or_executable_requiring_a_newer_ios_stops_before_creation(self):
+        for minimum in ("plist", "executable"):
+            with self.subTest(minimum=minimum):
+                if minimum == "plist":
+                    self.info["MinimumOSVersion"] = "26.0"
+                else:
+                    self.info["MinimumOSVersion"] = "18.0"
+                    executable(self.bin / "xcrun", DEVICE.replace("minos 18.4.1", "minos 18.4.2"))
+                self.assertIn("iOS", self.launch(status=1))
+                self.assertFalse((self.work / "name").exists())

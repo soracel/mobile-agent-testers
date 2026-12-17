@@ -12,21 +12,11 @@ import traceback
 
 import agent_status
 from codex_runner import run
-import ecr_trace
-from local_tools import tool_environment
+from local_tools import defer_interrupts, tool_environment
 
 
 class SetupError(Exception):
     """Only fixed guidance is safe to show outside the private results."""
-
-
-def tester_path(root):
-    shim = root / "scripts/android/shim/adb"
-    path = str(shim.parent) + os.pathsep + os.environ["PATH"]
-    # A path separator in the checkout name can make adb resolve to another tool.
-    if shutil.which("adb", path=path) != str(shim):
-        raise ValueError("Check the executable scripts/android/shim/adb and the checkout path.")
-    return path
 
 
 @dataclass
@@ -68,21 +58,7 @@ class LocalMission:
             os.environ.clear()
             os.environ.update(previous)
 
-    def android(self, persona, device_env, app_id):
-        device = persona["device"]
-        log = self.results / persona["id"] / "actions.tsv"
-        log.parent.mkdir()
-        log.touch()
-        device_env.update(PATH=tester_path(self.root), ECR_ACTION_LOG=str(log))
-        settings = (f"Device: {device['name']}, font scale x{device['font_scale']}, theme {device['theme']}, "
-                    f"language {persona['locale']}.")
-        if device.get("increase_contrast"):
-            settings += " High contrast text on."
-        if device.get("network"):
-            settings += f" {device['network']} network."
-        self.test(persona, device_env, app_id, settings)
-
-    def test(self, persona, device_env, app_id, settings):
+    def test(self, persona, device_env, app_id, settings, *, on_complete=None):
         pid = persona["id"]
         (self.results / pid).mkdir(exist_ok=True)
         env = tool_environment()
@@ -98,15 +74,12 @@ class LocalMission:
         with self.workspace(env), (self.results / "runner.log").open("w") as diagnostics:
             with redirect_stderr(diagnostics):
                 run.run(settings, chatgpt=True)
-            if persona["platform"] != "android":
+            if on_complete is None:
                 return
-            # Text can be noted before dispatch. Only replay a verified mission.
             status, _ = agent_status.classify("results/agent-output.json", "results/agent-errors.txt")
-            if status != "finished":
-                return
-            with redirect_stdout(diagnostics):
-                ecr_trace.main([f"results/{pid}", "--persona", pid, "--app-id", app_id,
-                                "--agent-output", "results/agent-output.json"])
+            if status == "finished":
+                with redirect_stdout(diagnostics):
+                    on_complete(pid, app_id)
 
 
 def summarize(root, run_dir, log):
@@ -115,7 +88,7 @@ def summarize(root, run_dir, log):
                        env=tool_environment(), stdout=output, stderr=log, check=True)
 
 
-def run_local(root, args, persona, launch, *inputs):
+def run_local(root, args, persona, launch, **device_options):
     runs = root / "runs"
     runs.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
@@ -124,9 +97,13 @@ def run_local(root, args, persona, launch, *inputs):
     print(f"Private results: runs/{run.name}/", flush=True)
     with (results / "device.log").open("wb", buffering=0) as log:
         try:
-            with tempfile.TemporaryDirectory() as tmp:
-                mission = LocalMission(root, Path(tmp), results, args)
-                launch(mission, persona, log, *inputs)
+            tmp = tempfile.TemporaryDirectory()
+            try:
+                mission = LocalMission(root, Path(tmp.name), results, args)
+                launch(mission, persona, log, **device_options)
+            finally:
+                with defer_interrupts():
+                    tmp.cleanup()
             summarize(root, run, log)
         except SetupError as error:
             print(error)

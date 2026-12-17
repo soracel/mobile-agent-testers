@@ -43,7 +43,8 @@ python3 scripts/local.py run --model 'codex:<model-id>' \
   --ios sven --ios-app-path "/path/to/Debug-iphonesimulator/Shop.app"
 ```
 
-The launcher checks the bundle and its executable, copies the app into a
+The launcher checks the bundle, its arm64 executable and their minimum
+iOS versions against the selected runtime. It copies the app into a
 temporary directory and creates a fresh arm64 Simulator with the exact model
 and iOS major version. It sets the language, keyboard, location and display
 preferences on that Simulator. After installation and launch, AXe must see

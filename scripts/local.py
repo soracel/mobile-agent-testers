@@ -12,11 +12,11 @@ from codex_runner.briefs import check_custom
 from codex_runner.cli import VERSION, chatgpt_login, model_catalog, valid_model_id
 from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
-from local_android import run_android
+from local_android import run_android, tester_path
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
 from local_ios import run_ios
-from local_mission import run_local, tester_path
+from local_mission import run_local
 from local_tools import INTERRUPTS, check_host, probe, read_text, tool_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -170,9 +170,8 @@ def main():
     args.brief = check_brief(args.brief, args.bug_report, errors)
     if android:
         tools, packages = android_devices(android, errors)
-    if ios:
-        targets = ios_devices(ios, errors)
-    check_builds(args, android, ios, errors)
+    targets = ios_devices(ios, errors) if ios else {}
+    check_builds(args, android, ios, errors, ios_targets=targets)
 
     if errors:
         sys.stdout.flush()
@@ -186,8 +185,8 @@ def main():
         for sig in INTERRUPTS:
             signal.signal(sig, interrupted)
         if ios:
-            return run_local(ROOT, args, ios[0], run_ios, targets[ios[0]["id"]])
-        return run_local(ROOT, args, android[0], run_android, tools, packages[android[0]["id"]])
+            return run_local(ROOT, args, ios[0], run_ios, target=targets[ios[0]["id"]])
+        return run_local(ROOT, args, android[0], run_android, tools=tools, package=packages[android[0]["id"]])
     return 0
 
 
