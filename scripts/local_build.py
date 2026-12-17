@@ -19,25 +19,36 @@ def prebuilt(path, platform):
                 names = archive.namelist()
                 abis = {name.split("/")[1] for name in names if name.startswith("lib/") and name.endswith(".so")}
                 return "AndroidManifest.xml" in names and (not abis or "arm64-v8a" in abis)
-        if path.suffix != ".app" or not path.is_dir():
-            return False
-        try:
-            info = plistlib.loads((path / "Info.plist").read_bytes())
-        except Exception:
-            # plistlib can propagate arbitrary XML or field conversion errors, including AttributeError.
-            return False
-        if not isinstance(info, dict) or not info.get("CFBundleIdentifier"):
-            return False
-        binary = info.get("CFBundleExecutable", "")
-        if binary != Path(binary).name or "iPhoneSimulator" not in info.get("CFBundleSupportedPlatforms", []):
-            return False
-        executable = (path / binary).absolute()
-        if not installed(executable) or not os.access(executable, os.X_OK):
-            return False
-        build = probe("xcrun", "vtool", "-arch", "arm64", "-show-build", str(executable))
-        return any(line.split() == ["platform", "IOSSIMULATOR"] for line in (build or "").splitlines())
+        return simulator_bundle_id(path) is not None
     except (OSError, ValueError, TypeError, zipfile.BadZipFile):
         return False
+
+
+def simulator_bundle_id(path):
+    """Return the launch identifier only for an executable arm64 Simulator app."""
+    if path.suffix != ".app" or not path.is_dir():
+        return None
+    try:
+        info = plistlib.loads((path / "Info.plist").read_bytes())
+    except Exception:
+        # plistlib can propagate arbitrary XML or field conversion errors, including AttributeError.
+        return None
+    if not isinstance(info, dict):
+        return None
+    bundle = info.get("CFBundleIdentifier")
+    binary = info.get("CFBundleExecutable")
+    platforms = info.get("CFBundleSupportedPlatforms")
+    if (not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*", bundle)
+            or not isinstance(binary, str) or not binary or binary != Path(binary).name
+            or not isinstance(platforms, list) or "iPhoneSimulator" not in platforms):
+        return None
+    executable = (path / binary).absolute()
+    if not installed(executable) or not os.access(executable, os.X_OK):
+        return None
+    build = probe("xcrun", "vtool", "-arch", "arm64", "-show-build", str(executable))
+    if any(line.split() == ["platform", "IOSSIMULATOR"] for line in (build or "").splitlines()):
+        return bundle
+    return None
 
 
 def check_builds(args, android, ios, errors):

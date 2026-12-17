@@ -1,4 +1,5 @@
-"""Read-only probes for the local launcher."""
+"""Host tools and process controls for the local launcher."""
+from contextlib import contextmanager
 import importlib
 import os
 from pathlib import Path
@@ -8,6 +9,16 @@ import subprocess
 from typing import Optional
 
 INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+@contextmanager
+def defer_interrupts():
+    """Finish acquiring or releasing an owned device before unwinding."""
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def android_sdk() -> Path:

@@ -17,11 +17,13 @@ encryption protects saved results after the model has seen the screen.
   [API billing is separate from ChatGPT](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
   Never upload your personal ChatGPT login cache or paste credentials into
   workflow inputs, briefs or bug reports.
-- A [local Android run](docs/local.md) sends test content to OpenAI using
+- A [local Android or iOS run](docs/local.md) sends test content to OpenAI using
   your saved ChatGPT sign-in. It refuses API credentials. Results stay in
   plaintext under `runs/` with no artifact upload or summary webhook.
-  Analytics blocking is off by default. Optional `--block-hosts` entries
-  apply only inside the disposable emulator.
+  Analytics blocking is off by default. Android applies `--block-hosts` inside
+  the disposable emulator. iOS verifies existing blocks through the Mac's
+  resolver before launch. The launcher leaves the Mac's DNS and firewall
+  unchanged and skips Mac crash reports.
 
 All hosted Codex missions use a restricted device server. Bug reports and
 screen text are untrusted data. A custom brief can change the task while

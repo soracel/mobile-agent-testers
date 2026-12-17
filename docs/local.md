@@ -4,7 +4,9 @@ From the testers checkout, replace `<model-id>` with an image-capable model ID
 listed by both `codex debug models` (your ChatGPT sign-in) and
 `codex debug models --bundled` (the definitions shipped with Codex CLI).
 For example, use `--model codex:gpt-6.2-sol` if both catalogs include it.
-The launcher never substitutes another model.
+The launcher never substitutes another model. The `run` command takes one
+persona and one trusted prebuilt app, skips builds and uses the saved ChatGPT
+sign-in with `codex-cli 0.177.1`.
 
 ## Test a prebuilt Android APK
 
@@ -16,10 +18,9 @@ python3 scripts/local.py run --model 'codex:<model-id>' \
   --android grace --apk-path "/path/to/app.apk"
 ```
 
-`run` uses the saved ChatGPT sign-in and requires `codex-cli 0.177.1`.
-It checks the inputs, creates a fresh arm64 emulator with the exact profile
+The launcher checks the inputs, creates a fresh arm64 emulator with the exact profile
 and API level, applies the persona settings, installs the APK and checks
-the foreground package before starting the restricted tester. It skips builds.
+the foreground package before starting the restricted tester.
 After success, failure or Ctrl-C, the launcher removes its temporary files and
 emulator. You can leave other emulators and phones connected.
 
@@ -32,14 +33,44 @@ need their own entries. Direct IP connections and apps with their own
 resolvers can bypass hosts files. Use a Google APIs or default image with
 `adb root` for blocking or language changes.
 
+## Test a prebuilt iOS Simulator app
+
+Use an arm64 Simulator `.app` directory. For example, run Sven in Swedish
+with the largest accessibility text size, increased contrast and reduced motion.
+
+```bash
+python3 scripts/local.py run --model 'codex:<model-id>' \
+  --ios sven --ios-app-path "/path/to/Debug-iphonesimulator/Shop.app"
+```
+
+The launcher checks the bundle and its executable, copies the app into a
+temporary directory and creates a fresh arm64 Simulator with the exact model
+and iOS major version. It sets the language, keyboard, location and display
+preferences on that Simulator. After installation and launch, AXe must see
+the launched process in the foreground before the restricted tester starts.
+The launcher removes its Simulator and temporary copy after success, failure
+or Ctrl-C. You can leave other Simulators running.
+
+**Analytics blocking is off by default.** The Simulator shares the Mac's
+resolver. Use `--block-hosts "analytics.example.com metrics.example.org"`
+to require existing blocks. For each exact name the launcher checks that
+both IPv4 and IPv6 resolve only to loopback or unspecified addresses
+(`127.0.0.1`, `::1`, `0.0.0.0` or `::`). Missing, ambiguous or external
+answers stop the run before launch. The launcher leaves the Mac's DNS,
+firewall and Simulator preferences unchanged. Direct IP connections and
+custom resolvers can bypass these checks.
+
+## Review local results
+
 Open `SUMMARY.md` in the printed `runs/local-…/` directory. A warning means
 the persona run is incomplete even if the command exits successfully.
 If you see `model unavailable`, check both catalogs and select a model your
 account can use. A rejection before the first screen leaves no screenshots.
 Look in `<persona>/results/` for `agent-output.json`, events, errors and
-`device.log`. Its `<persona>/` subdirectory contains the screenshots, screen
-trees, reports and `actions.tsv`. Complete runs with replayable actions also produce
-`trace.json` and `trace.params.json`. Keep the whole directory private,
+`device.log`. Its `<persona>/` subdirectory contains the screenshots and
+reports. Android also saves `actions.tsv` and screen trees.
+Complete Android runs with replayable actions produce `trace.json` and
+`trace.params.json`. Keep the whole directory private,
 including typed values and partial evidence after interruption.
 
 ## Check prerequisites for either platform

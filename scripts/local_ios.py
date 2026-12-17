@@ -1,0 +1,151 @@
+"""Provision one disposable arm64 Simulator for a local persona run."""
+from contextlib import contextmanager
+import json
+import re
+import secrets
+import shutil
+import subprocess
+import time
+
+from local_build import simulator_bundle_id
+from local_devices import SimulatorTarget
+from local_mission import LocalMission, SetupError
+from local_tools import defer_interrupts, probe, tool_environment
+
+
+def host_blocked(host):
+    # Simulator uses the Mac's resolver. Accept only existing overrides for
+    # both address families. A failed lookup is not evidence of a block.
+    answer = probe("dscacheutil", "-q", "host", "-a", "name", host)
+    allowed = {"name": (host,), "ip_address": ("127.0.0.1", "0.0.0.0"), "ipv6_address": ("::1", "::")}
+    seen = set()
+    for line in (answer or "").splitlines():
+        if not line.strip():
+            continue
+        field, _, value = line.partition(":")
+        if value.strip() not in allowed.get(field, ()):
+            return False
+        seen.add(field)
+    return seen == allowed.keys()
+
+
+class Simulator:
+    def __init__(self, log):
+        self.log = log
+        self.env = tool_environment()
+
+    def simctl(self, *args, timeout=30):
+        result = subprocess.run(["xcrun", "simctl", *args], env=self.env, stdin=subprocess.DEVNULL,
+                                stdout=subprocess.PIPE, stderr=self.log, timeout=timeout, check=True)
+        return result.stdout.decode().strip()
+
+    def create(self, target):
+        name = "tester_" + secrets.token_hex(10)
+        try:
+            created = self.simctl("create", name, target.device_type, target.runtime, timeout=90)
+        finally:
+            # Even a failed create may leave a device. Find the unique random
+            # name in memory because simctl's name filter can miss exact matches.
+            inventory = json.loads(self.simctl("list", "-j", "devices"))["devices"]
+            owned = [(runtime, d) for runtime, devices in inventory.items() for d in devices if d["name"] == name]
+            if len(owned) != 1:
+                raise SetupError("Cannot identify the new Simulator. Check Xcode's device list.")
+            runtime, device = owned[0]
+            if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", device["udid"]):
+                raise SetupError("Invalid Simulator identifier.")
+            self.udid = device["udid"]
+        if created != self.udid or runtime != target.runtime or device["deviceTypeIdentifier"] != target.device_type:
+            raise SetupError("Cannot verify the new Simulator identifier, model and runtime.")
+
+    @contextmanager
+    def start(self, target: SimulatorTarget):
+        self.udid = ""
+        try:
+            with defer_interrupts():
+                self.create(target)
+            self.boot()
+            yield
+        finally:
+            if self.udid:
+                with defer_interrupts():
+                    try:
+                        self.simctl("shutdown", self.udid, timeout=60)
+                    except subprocess.SubprocessError:
+                        pass  # Already shut down or interrupted before boot.
+                    self.simctl("delete", self.udid, timeout=60)
+
+    def boot(self):
+        self.simctl("boot", self.udid, "--arch=arm64")
+        self.simctl("bootstatus", self.udid, timeout=180)
+
+    def configure(self, persona):
+        def write(*args):
+            self.simctl("spawn", self.udid, "defaults", "write", *args)
+
+        device = persona["device"]
+        locale = persona["locale"]
+        write("-g", "AppleLanguages", "-array", locale)
+        write("-g", "AppleLocale", "-string", locale.replace("-", "_"))
+        # AXe sends US key codes. Keep these preferences inside the guest.
+        keyboard = "en_US@sw=QWERTY;hw=US"
+        write("-g", "AppleKeyboards", "-array", keyboard)
+        write("com.apple.Preferences", "KeyboardLastUsed", "-string", keyboard)
+        for key in ("KeyboardAutocapitalization", "KeyboardAutocorrection", "KeyboardPrediction", "KeyboardCheckSpelling"):
+            write("com.apple.Preferences", key, "-bool", "NO")
+        for key in ("DidShowContinuousPathIntroduction", "KeyboardDidShowProductivityTutorial",
+                    "DidShowGestureKeyboardIntroduction"):
+            for domain in ("com.apple.Preferences", "com.apple.keyboard.preferences"):
+                write(domain, key, "-bool", "YES")
+        write("com.apple.Accessibility", "ReduceMotionEnabled", "-bool", "true" if device.get("reduce_motion") else "false")
+        self.simctl("shutdown", self.udid, timeout=60)
+        self.boot()
+        self.simctl("ui", self.udid, "appearance", device["theme"])
+        self.simctl("ui", self.udid, "content_size", device["text_size"])
+        self.simctl("ui", self.udid, "increase_contrast", "enabled" if device.get("increase_contrast") else "disabled")
+        self.simctl("location", self.udid, "set", ",".join(map(str, persona["geo"])))
+
+    def launch(self, bundle):
+        launched = self.simctl("launch", self.udid, bundle)
+        match = re.fullmatch(rf"{re.escape(bundle)}: ([1-9][0-9]*)", launched)
+        if not match:
+            raise SetupError("Cannot verify the Simulator app's launch identifier.")
+        # A running app can be in the background. Wait for its process to own
+        # the frontmost accessibility tree, without saving another app's UI.
+        pid = int(match[1])
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                output = subprocess.check_output(["axe", "describe-ui", "--udid", self.udid], env=self.env,
+                                                 stdin=subprocess.DEVNULL, stderr=self.log, timeout=5)
+                tree = json.loads(output)
+                root = tree[0] if isinstance(tree, list) and tree else tree
+                if (isinstance(root, dict) and root.get("type") == "Application"
+                        and type(root.get("pid")) is int and root["pid"] == pid):
+                    return
+            except (ValueError, subprocess.SubprocessError):
+                pass  # SpringBoard and the accessibility bridge can still be starting.
+            time.sleep(0.5)
+        raise SetupError("Cannot verify the launched app in the foreground. Check AXe and the Simulator app.")
+
+
+def run_ios(mission: LocalMission, persona, log, target: SimulatorTarget):
+    app = mission.work / "Test.app"
+    shutil.copytree(mission.args.ios_app_path, app, symlinks=True)
+    bundle = simulator_bundle_id(app)
+    if not bundle:
+        raise SetupError("Cannot verify the prebuilt Simulator app and its bundle identifier.")
+    simulator = Simulator(log)
+    with simulator.start(target):
+        simulator.configure(persona)
+        simulator.simctl("install", simulator.udid, str(app), timeout=120)
+        if not all(host_blocked(host) for host in mission.args.block_hosts):
+            raise SetupError("Could not verify existing IPv4 and IPv6 host blocks. App launch cancelled.")
+        simulator.launch(bundle)
+        device = persona["device"]
+        settings = (f"Device: {device['simulator']}, iOS {target.release}, text size {device['text_size']}, "
+                    f"theme {device['theme']}, language {persona['locale']}.")
+        if device.get("increase_contrast"):
+            settings += " Increase contrast on."
+        if device.get("reduce_motion"):
+            settings += " Reduce motion on."
+        mission.test(persona, {"UDID": simulator.udid}, bundle, settings)

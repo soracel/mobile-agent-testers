@@ -1,4 +1,4 @@
-"""Check local prerequisites or run one Android persona against a prebuilt APK."""
+"""Check local prerequisites or run one persona against a prebuilt APK or Simulator app."""
 import argparse
 import json
 import os
@@ -15,7 +15,8 @@ from codex_runner.session import RestrictionError
 from local_android import run_android
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
-from local_mission import tester_path
+from local_ios import run_ios
+from local_mission import run_local, tester_path
 from local_tools import INTERRUPTS, check_host, probe, read_text, tool_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,13 +154,14 @@ def main():
     ios = select(personas, "ios", args.ios, errors)
     if not android and not ios:
         errors.append("Select at least one persona with --android or --ios.")
-    if args.command == "run" and (len(android) != 1 or ios or not args.apk_path
-                                  or args.android_build is not None or args.ios_build is not None
-                                  or args.ios_app_path is not None):
-        errors.append("For run, select one --android persona and a prebuilt --apk-path without build options.")
+    if args.command == "run" and (len(android) + len(ios) != 1
+                                  or bool(android) != bool(args.apk_path) or bool(ios) != bool(args.ios_app_path)
+                                  or args.android_build is not None or args.ios_build is not None):
+        errors.append("For run, select one persona with --android and --apk-path or --ios and "
+                      "--ios-app-path without build options.")
     check_host(errors)
     check_codex(args.model, errors, running=args.command == "run")
-    if args.command == "run":
+    if args.command == "run" and android:
         try:
             tester_path(ROOT)
         except ValueError as path_error:
@@ -169,7 +171,7 @@ def main():
     if android:
         tools, packages = android_devices(android, errors)
     if ios:
-        ios_devices(ios, errors)
+        targets = ios_devices(ios, errors)
     check_builds(args, android, ios, errors)
 
     if errors:
@@ -183,7 +185,9 @@ def main():
         os.umask(0o077)
         for sig in INTERRUPTS:
             signal.signal(sig, interrupted)
-        return run_android(ROOT, args, android[0], tools, packages[android[0]["id"]])
+        if ios:
+            return run_local(ROOT, args, ios[0], run_ios, targets[ios[0]["id"]])
+        return run_local(ROOT, args, android[0], run_android, tools, packages[android[0]["id"]])
     return 0
 
 

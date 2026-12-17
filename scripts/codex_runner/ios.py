@@ -6,7 +6,7 @@ import sys
 from .reports import record
 
 LABEL = "iOS"
-ENV = ("UDID", "APP_ID")
+ENV = ("UDID", "APP_ID", "DEVELOPER_DIR")
 UNIT = "points"
 COORDINATES = f"{UNIT}. Image positions and element centres are tap coordinates."
 GUIDANCE = """Use simulator points directly for both image positions and element centres.

@@ -1,7 +1,6 @@
 """Provision one disposable Android emulator for a local persona run."""
 from contextlib import contextmanager
 import os
-from pathlib import Path
 import re
 import secrets
 import shlex
@@ -9,18 +8,12 @@ import shutil
 import signal
 import socket
 import subprocess
-import tempfile
 import time
-import traceback
 
 from local_build import prebuilt
 from local_devices import NETWORK_DELAY
-from local_mission import LocalMission, summarize
-from local_tools import INTERRUPTS, android_sdk, tool_environment
-
-
-class SetupError(Exception):
-    """Only fixed guidance is safe to show outside the private results."""
+from local_mission import SetupError
+from local_tools import android_sdk, defer_interrupts, tool_environment
 
 
 class Emulator:
@@ -99,8 +92,7 @@ class Emulator:
 
     def stop(self):
         # A first Ctrl-C during shutdown must not skip the wait or forced cleanup.
-        previous = signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
-        try:
+        with defer_interrupts():
             if self.process.poll() is None:
                 try:
                     os.killpg(self.process.pid, signal.SIGTERM)
@@ -110,8 +102,6 @@ class Emulator:
                     self.process.wait()
                 except ProcessLookupError:
                     self.process.wait()
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
     def tester_environment(self):
         return dict(ANDROID_SERIAL=self.serial, ECR_REAL_ADB=self.tools["adb"], ECR_AVD_NAME=self.name)
@@ -191,33 +181,14 @@ class Emulator:
             raise SetupError("Could not verify the APK's package in the foreground.")
 
 
-def run_android(root, args, persona, tools, package):
-    runs = root / "runs"
-    runs.mkdir(exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
-    results = run / persona["id"] / "results"
-    results.mkdir(parents=True)
-    print(f"Private results: runs/{run.name}/", flush=True)
-    with (results / "device.log").open("wb", buffering=0) as log:
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp)
-                emulator = Emulator(tools, work, log)
-                apk = work / "app.apk"
-                shutil.copyfile(args.apk_path, apk)
-                app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
-                if not prebuilt(apk, "android") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
-                    raise SetupError("Cannot verify the Android APK and its package name.")
-                with emulator.start(persona["device"], package):
-                    emulator.launch(persona, apk, app_id, args.block_hosts)
-                    mission = LocalMission(root, work, results, args)
-                    mission.android(persona, emulator.tester_environment(), app_id)
-            summarize(root, run, log)
-        except SetupError as error:
-            print(error)
-            return 1
-        except Exception:
-            log.write(traceback.format_exc().encode())
-            print("Android run failed. Check the saved device.log.")
-            return 1
-    return 0
+def run_android(mission, persona, log, tools, package):
+    work, args = mission.work, mission.args
+    emulator = Emulator(tools, work, log)
+    apk = work / "app.apk"
+    shutil.copyfile(args.apk_path, apk)
+    app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
+    if not prebuilt(apk, "android") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
+        raise SetupError("Cannot verify the Android APK and its package name.")
+    with emulator.start(persona["device"], package):
+        emulator.launch(persona, apk, app_id, args.block_hosts)
+        mission.android(persona, emulator.tester_environment(), app_id)
