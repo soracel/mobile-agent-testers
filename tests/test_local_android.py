@@ -62,7 +62,7 @@ exit 1
         self.assertIn("arm64-compatible Android APK", output)
         self.assertFalse((self.work / "sessions").exists())
 
-    def prepare_emulator(self, foreground="com.example.shop"):
+    def prepare_emulator(self, foreground="com.example.shop", activity="com.example.shop/.Welcome"):
         executable(self.bin / "aapt2", """#!/bin/sh
 test "$1 $2" = "dump packagename" && test -s "$3" || exit 1
 echo com.example.shop
@@ -117,14 +117,34 @@ case "$*" in
   'shell getprop ro.product.cpu.abi') echo arm64-v8a ;;
   'shell getprop persist.sys.locale') cat "$HOME/locale" 2>/dev/null || echo en-US ;;
   'shell setprop persist.sys.locale ja-JP') echo ja-JP > "$HOME/locale" ;;
-  'shell dumpsys window') echo 'mCurrentFocus=Window{abc u0 FOREGROUND/.Main}' ;;
+  'shell monkey '*)
+    # Android 10 on the Nexus 5X refuses Monkey's default system-key events.
+    echo '** SYS_KEYS has no physical keys but with factor 2.0%.' >&2
+    exit 251 ;;
+  'shell cmd package resolve-activity '*)
+    echo 'priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false'
+    echo 'RESOLVED_ACTIVITY' ;;
+  'shell am start '*)
+    case " $* " in
+      *' -W '*' -n com.example.shop/.Welcome '*) echo 'Status: ok'; touch "$HOME/launched" ;;
+      *) echo 'Error: Activity not started, unable to resolve Intent' >&2 ;;
+    esac ;;
+  'shell dumpsys window')
+    test -f "$HOME/launched" || exit 1
+    echo 'mCurrentFocus=Window{abc u0 FOREGROUND/.Main}' ;;
   'exec-out screencap -p')
     n=$(grep -c screencap "$HOME/device.log")
     echo "$n" > "$HOME/count"
     cat "$HOME/screen-$n.png" ;;
   'exec-out cat '*) echo '<?xml version="1.0"?><hierarchy><node text="private Search" bounds="[700,1400][900,1600]"/></hierarchy>' ;;
 esac
-""".replace("FOREGROUND", foreground))
+""".replace("FOREGROUND", foreground).replace("RESOLVED_ACTIVITY", activity))
+
+    def test_resolved_activity_must_belong_to_the_installed_apk_before_launch(self):
+        self.prepare_emulator(activity="com.example.shop.other/.Welcome")
+        self.assertIn("launcher activity", self.launch(status=1))
+        self.assertNotIn("am start", (self.work / "device.log").read_text())
+        self.assertFalse((self.work / "sessions").exists())
 
     def test_unexpected_foreground_app_stops_before_the_mission(self):
         self.prepare_emulator("com.example.shop.other")
@@ -139,7 +159,8 @@ esac
         self.assertIn("settings put secure high_text_contrast_enabled 1", log)
         self.assertIn("emu geo fix -87.6298 41.8781", log)
         self.assertIn("install ", log)
-        self.assertIn("monkey -p com.example.shop ", log)
+        self.assertIn("android.intent.category.LAUNCHER -p com.example.shop", log)
+        self.assertIn("-n com.example.shop/.Welcome", log)
         self.assertTrue(all(line.startswith("emulator-5578 ") for line in log.splitlines()))
         self.assertEqual((self.work / "leaks").read_text(), "")
         self.assertFalse(Path((self.work / "avds").read_text().strip()).exists())
@@ -185,6 +206,7 @@ esac
         commands = (self.work / "device.log").read_text()
         self.assertIn("analytics.example", commands)
         self.assertIn("private.example", commands)
+        self.assertNotIn("am start", commands)
         self.assertNotIn("monkey", commands)
         self.assertFalse((self.work / "sessions").exists())
         hosts = (self.work / "hosts").read_text()
@@ -207,7 +229,7 @@ esac
         self.assertNotIn("1 completed with no issues", summary)
         self.assertTrue((run / "kenji/results/kenji/01.png").is_file())
         log = (self.work / "device.log").read_text()
-        self.assertLess(log.index("ping6"), log.index("monkey"))
+        self.assertLess(log.index("ping6"), log.index("am start"))
         for command in ("setprop persist.sys.locale ja-JP", "cmd uimode night yes",
                         "emu network speed edge", "emu network delay 500:3000"):
             self.assertIn(command, log)

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import socket
@@ -173,7 +174,17 @@ class Emulator:
             self.adb("emu", "network", "speed", "edge")
             self.adb("emu", "network", "delay", delay)
         self.adb("install", "-g", str(apk), timeout=120)
-        shell("monkey", "-p", app_id, "-c", "android.intent.category.LAUNCHER", "1")
+        # Monkey can refuse a device without physical system keys. Resolve the
+        # launcher first because an implicit MAIN intent need not match a non-default activity.
+        intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER")
+        resolved = shell("cmd", "package", "resolve-activity", "--brief", *intent, "-p", app_id)
+        component = resolved.rpartition("\n")[-1]
+        if not re.fullmatch(rf"{re.escape(app_id)}/\.?[A-Za-z_$][A-Za-z0-9_.$]*", component):
+            raise SetupError("Could not resolve a launcher activity for the installed APK.")
+        # adb shell joins its arguments. Quote nested activity names containing '$'.
+        started = shell("am", "start", "-W", *intent, "-n", shlex.quote(component))
+        if "Status: ok" not in started.splitlines():
+            raise SetupError("Android could not start the APK's launcher activity. Check the saved device.log.")
         time.sleep(2)
         focus = shell("dumpsys", "window")
         if not any("mCurrentFocus=Window{" in line and f" {app_id}/" in line for line in focus.splitlines()):
