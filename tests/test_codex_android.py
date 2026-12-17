@@ -48,26 +48,50 @@ class AndroidExploration(codex_mobile.Exploration):
             serial = "emulator-5554" if options.get("workflow") else "emulator-5572"
             self.assertTrue(all(line.startswith(serial + " ") for line in self.commands))
 
-    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
-    def test_hosted_boot_uses_the_planned_device_without_model_credentials(self):
-        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+    def boot_android(self, workflow, *, fail=False):
         boot = workflow["boot"]
         sdk = self.work / "sdk"
         tool = """#!/bin/sh
 echo "$ANDROID_SERIAL $*" >> "$HOME/boot.log"
 env | grep -E 'KEY|TOKEN|MOBILE_SESSION' >> "$HOME/leaks"
 case "$*" in
-  "shell getprop sys.boot_completed") echo 1 ;;
+  "create avd "*)
+    # The SDK tools and emulator can use different default AVD directories.
+    avds=${ANDROID_AVD_HOME:-$HOME/sdk-avds}
+    mkdir -p "$avds"
+    echo 'target=android-30' > "$avds/tester.ini" ;;
+  "-avd "*)
+    test -f "${ANDROID_AVD_HOME:-$HOME/emulator-avds}/tester.ini" || exit 1
+    echo 'private emulator diagnostic' >&2 ;;
+  "shell getprop sys.boot_completed")
+    if [ -f "${ANDROID_AVD_HOME:-$HOME/emulator-avds}/tester.ini" ]; then echo "$BOOTED"; fi ;;
 esac
 exit 0
 """
         for binary in ("cmdline-tools/latest/bin/sdkmanager", "cmdline-tools/latest/bin/avdmanager",
                        "emulator/emulator", "platform-tools/adb"):
             executable(sdk / binary, tool)
-        env = dict(PATH=os.defpath, HOME=str(self.work), ANDROID_HOME=str(sdk),
+        env = dict(PATH=os.defpath, HOME=str(self.work), ANDROID_HOME=str(sdk), BOOTED="0" if fail else "1",
                    RUNNER_TEMP=str(self.work), GITHUB_PATH=str(self.work / "path"), **boot["env"])
-        proc = subprocess.run(["bash", "-e", "-c", boot["run"]], cwd=self.work, env=env,
+        return subprocess.run(["bash", "-e", "-c", boot["run"]], cwd=self.work, env=env,
                               text=True, capture_output=True, timeout=10)
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_failed_boot_keeps_emulator_diagnostics_in_encrypted_results_only(self):
+        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+        self.prepare_collection()
+        self.job.touch()  # Boot failed before the agent could write a summary.
+        proc = self.boot_android(workflow, fail=True)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("emulator exited", proc.stdout)
+        self.assertNotIn("private", proc.stdout + proc.stderr)
+        out, _, _ = self.collect_workflow_results(workflow)
+        self.assertIn("private emulator diagnostic", (out / "anna/results/emulator.log").read_text())
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_hosted_boot_uses_the_planned_device_without_model_credentials(self):
+        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+        proc = self.boot_android(workflow)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual((self.work / "leaks").read_text(), "")
         log = (self.work / "boot.log").read_text()
