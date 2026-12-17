@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds an iOS Simulator .app (arm64, unsigned) for any supported framework.
+# Builds an iOS Simulator .app (x86_64, unsigned) for the Intel verification run.
 # Usage: bash scripts/build/ios.sh <app dir> <framework|auto>
 # Env (optional): BUILD_COMMAND + ARTIFACT (custom build or prebuilt .app), IOS_SCHEME,
 #   BUILD_ARGS / BUILD_ARGS_SECRET (extra arguments for the automatic build: scripts/build/args.sh)
@@ -12,8 +12,7 @@ echo "Framework: $FW"
 q() { "$@" >>"$LOG" 2>&1; }
 fail() { echo "::error::iOS build failed ($FW): see the encrypted build log"; exit 1; }
 npm_install() { [ -f package.json ] && { q npm ci || q npm install; }; return 0; }
-# xcodebuild for the Simulator, arm64 only (hosted Macs are Apple Silicon: twice
-# as fast, and no Swift compiler crash on x86_64 slices of some pods)
+# Both jobs on this verification branch use Intel Macs.
 xcbuild() {  # $1 = folder holding the .xcworkspace / .xcodeproj
   local dir=$1 c s
   c=$(find "$dir" -maxdepth 2 -name '*.xcworkspace' -not -path '*/Pods/*' -not -path '*.xcodeproj/*' | head -1)
@@ -27,7 +26,7 @@ print(base if base in sc else sc[0])" "$c")}
   echo "Scheme: $s"
   q xcodebuild "$@" -scheme "$s" -configuration "${IOS_CONFIGURATION:-Release}" -sdk iphonesimulator \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
-    EXCLUDED_ARCHS=x86_64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} build || fail
+    ARCHS=x86_64 EXCLUDED_ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO ${BUILD_ARGV[@]+"${BUILD_ARGV[@]}"} build || fail
   OUT=$(find "$RUNNER_TEMP/dd/Build/Products" -maxdepth 2 -path '*iphonesimulator/*.app' -not -name '*Tests*' | head -1)
 }
 

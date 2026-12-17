@@ -212,7 +212,7 @@ jobs:
   build-ios:
     needs: plan
     if: needs.plan.outputs.ios != '[]'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -237,7 +237,7 @@ jobs:
             ~/Library/Caches/CocoaPods
           key: npm-pods-ios-${{ hashFiles('**/package-lock.json') }}
           restore-keys: npm-pods-ios-
-      - name: Build Simulator .app (any framework, arm64, unsigned, log kept private)
+      - name: Build Simulator .app (any framework, x86_64, unsigned, log kept private)
         env:
           APP_DIR: ${{ inputs.source_repo != '' && format('src/{0}', inputs.app_dir) || inputs.app_dir }}
           BUILD_COMMAND: ${{ inputs.ios_build }}
@@ -430,7 +430,7 @@ jobs:
     if: needs.plan.outputs.ios != '[]'
     env:
       AGENT: ${{ needs.plan.outputs.agent }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: ${{ needs.plan.outputs.agent == 'codex' && 360 || 120 }}
     strategy:
       fail-fast: false
