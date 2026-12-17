@@ -85,8 +85,7 @@ exit 0
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("emulator exited", proc.stdout)
         self.assertNotIn("private", proc.stdout + proc.stderr)
-        self.upload(self.persona, ["bash", "-e", "-c", workflow["encrypt"]], workflow["path"], workflow["artifact"])
-        out, _, _ = self.collect()
+        out, _, _ = self.collect_workflow_results(workflow)
         self.assertIn("private emulator diagnostic", (out / "anna/results/emulator.log").read_text())
 
     @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")

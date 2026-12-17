@@ -27,6 +27,8 @@ Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text 
 
 For offline dispatch through encrypted collection, install the optional test dependencies once with `npm install --prefix tests --no-save --no-package-lock --ignore-scripts @actions/expressions@0.3.62 yaml@2.9.1`. Then run the Python suite as above.
 
+To exercise the installed Codex CLI with a simulated provider and devices, run `CODEX_CLI_TEST=1 python3 -m unittest discover -s tests -p 'test_codex_*.py' -k test_installed_codex -v`. This uses a temporary home and a synthetic key. See the [hosted release checks](docs/codex-hosted.md) for prerequisites and the separate GitHub Actions run.
+
 After decryption, check the **Codex persona runs** section of `SUMMARY.md` before interpreting an empty issue list. Incomplete runs stay out of the scores and clean counts. Check the reason in `results/agent-output.json` and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log` alongside it. The status reader reports device actions and available token counts. Cached and reasoning tokens are breakdowns of usage, so don't add them to the input and output counts.
 
 ### Other agent CLIs (OpenCode, Gemini CLI, Goose...)

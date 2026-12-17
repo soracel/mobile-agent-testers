@@ -319,24 +319,49 @@ class open:
         self.assertIn("0.177.1", self.public)
         self.assertFalse((self.work / "requests.jsonl").exists())
 
+    def collect_workflow_results(self, workflow):
+        self.upload(self.persona, ["bash", "-e", "-c", workflow["encrypt"]], workflow["path"], workflow["artifact"])
+        return self.collect()
+
+    def collect_at_action_cap(self, model):
+        workflow = self.dispatch(overrides={"model": "codex:" + model}, OPENAI_API_KEY="private-key")
+        self.prepare_collection()
+        self.calls.append(("type", {"text": "private typed data"}))
+        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
+        requests = self.requests()
+        self.assert_captures_through_cap(requests, 2)
+        self.assertEqual(requests[0]["model"], model)
+        self.assertIn("7 minutes", self.mission_prompt())
+        return self.collect_workflow_results(workflow)
+
+    @unittest.skipUnless(os.environ.get("CODEX_CLI_TEST") == "1", "opt in with CODEX_CLI_TEST=1")
+    def test_installed_codex_delivers_both_captures_and_collects_a_complete_report(self):
+        """Run the pinned CLI with a synthetic key, provider and device in a temporary HOME."""
+        (self.bin / "codex").unlink()
+        for tool in ("codex", "node"):
+            installed = shutil.which(tool)
+            if installed is None:
+                self.fail(f"Install {tool} to run the CLI check")
+            (self.bin / tool).symlink_to(Path(installed).absolute())
+        self.answer["screens"] = ["02"]
+        out, log, summary = self.collect_at_action_cap("gpt-6.2-sol")
+        for output in (self.public, self.job.read_text(), log, summary):
+            self.assertIn(f"{self.persona}: finished (1 action,", output)
+        saved = out / self.persona / "results" / self.persona
+        self.assertIn("[02](02.png)", (saved / "report.md").read_text())
+        for image in ("01.png", "02.png"):
+            self.assertEqual((saved / image).read_bytes(), (self.folder / image).read_bytes())
+        self.assertEqual(json.loads((saved / "findings.json").read_text()), self.answer["findings"])
+
     @unittest.skipUnless((ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
     def test_dispatch_with_only_openai_credentials_through_encrypted_collection(self):
-        workflow = self.dispatch(OPENAI_API_KEY="private-key")
         # The npm launcher uses /usr/bin/env node. On a hosted Mac, Node
         # is installed outside the system PATH.
         executable(self.bin / "node", f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
         executable(self.bin / "codex", "#!/usr/bin/env node\n" + (FIXTURES / "cli.py").read_text())
-        self.prepare_collection()
-        self.calls.append(("type", {"text": "private typed data"}))
         if self.platform == "ios":
             self.answer["screens"] = ["99"]
-        self.explore(workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
-        requests = self.requests()
-        self.assert_captures_through_cap(requests, 2)
-        self.assertEqual(requests[0]["model"], "gpt-5.5")
-        self.assertIn("7 minutes", requests[0]["input"][0]["content"][0]["text"])
-        self.upload(self.persona, ["bash", "-e", "-c", workflow["encrypt"]], workflow["path"], workflow["artifact"])
-        out, log, summary = self.collect()
+        out, log, summary = self.collect_at_action_cap("gpt-5.5")
         outcome = "finished" if self.platform == "android" else "incomplete"
         line = f"{self.persona}: {outcome} (1 action, 12 input tokens)"
         for output in (self.job.read_text(), log, summary):
