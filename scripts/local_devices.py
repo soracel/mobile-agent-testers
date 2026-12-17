@@ -3,7 +3,10 @@ import json
 import re
 import shutil
 
+from color_filter import FILTERS
 from local_tools import android_sdk, installed, probe, require
+
+NETWORK_DELAY = {"slow": "edge", "flaky": "500:3000"}
 
 
 def valid_android_persona(p):
@@ -11,6 +14,7 @@ def valid_android_persona(p):
     d = p.get("device")
     geo = p.get("geo")
     return (isinstance(d, dict) and re.fullmatch(r"[a-zA-Z0-9_-]+", p["id"])
+            and all(isinstance(p.get(k), str) and p[k].strip() for k in ("profile", "goal"))
             and isinstance(d.get("name"), str) and isinstance(d.get("profile"), str)
             and re.fullmatch(r"[A-Za-z0-9_ .-]+", d["profile"])
             and type(d.get("android_api")) is int and d["android_api"] > 0
@@ -19,8 +23,8 @@ def valid_android_persona(p):
             and all(type(n) in (float, int) and abs(n) <= bound for n, bound in zip(geo, (90, 180)))
             and type(d.get("font_scale")) in (float, int) and 0 < d["font_scale"] < float("inf")
             and d.get("theme") in ("light", "dark") and isinstance(d.get("increase_contrast", False), bool)
-            and d.get("network") in (None, "", "slow", "flaky")
-            and d.get("color_filter") in (None, "", "deuteranopia", "protanopia", "tritanopia"))
+            and d.get("network") in (None, "", *NETWORK_DELAY)
+            and d.get("color_filter") in (None, "", *FILTERS))
 
 
 def android_devices(personas, errors):
@@ -40,7 +44,7 @@ def android_devices(personas, errors):
     packages = {}
     for p in personas:
         if not valid_android_persona(p):
-            errors.append("Check the selected Android persona's ID, device, locale and location in personas.json.")
+            errors.append("Check the Android persona's ID, profile, goal, device, locale and location in personas.json.")
             continue
         pid, device = p["id"], p["device"]
         profile, api = device["profile"], device["android_api"]

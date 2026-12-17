@@ -40,8 +40,9 @@ exit 1
                         "--model", "codex:gpt-5.5", "--apk-path", self.apk.name]
 
     def launch(self, *args, status=0):
+        self.write_plan()
         proc = subprocess.run([*self.command, *args], cwd=self.work, env=self.env,
-                              text=True, capture_output=True, timeout=20)
+                              text=True, capture_output=True, timeout=30)
         output = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, status, output)
         self.assertNotIn("private", output)
@@ -80,7 +81,14 @@ from pathlib import Path
 avd = Path(os.environ['ANDROID_AVD_HOME'])
 assert sys.argv[sys.argv.index('-avd') + 1] == (avd / 'name').read_text().strip()
 port = sys.argv[sys.argv.index('-report-console') + 1].split(':')[1].split(',')[0]
-signal.signal(signal.SIGTERM, lambda *args: sys.exit(0))
+def shutdown(*args):
+    if (Path.home() / "interrupt-shutdown").exists():
+        import time
+        os.kill(os.getppid(), signal.SIGINT)
+        time.sleep(1)
+        (Path.home() / "shut-down").touch()
+    sys.exit(0)
+signal.signal(signal.SIGTERM, shutdown)
 (Path.home() / 'emulator.pid').write_text(str(os.getpid()))
 signal.alarm(45)
 print('private emulator output', flush=True)
@@ -141,8 +149,7 @@ esac
                         SUMMARY_WEBHOOK_URL="https://example.invalid/", SUMMARY_GROUPING="1")
         self.calls.append(("tap", {"x": 800, "y": 1500}))
         self.answer["screens"] = ["02"]
-        (self.work / "plan.json").write_text(json.dumps(dict(
-            calls=self.calls, answer=self.answer, provider_error={}, probes={0: [["shell", {}]]})))
+        self.probes = {0: [["shell", {}]]}
         output = self.launch()
         self.assertIn("host blocking is off", output)
         self.assertIn("grace: finished", output)
@@ -191,8 +198,6 @@ esac
         image.write_bytes(b"system")
         self.command[self.command.index("grace")] = "kenji"
         self.answer["report"] = ""
-        (self.work / "plan.json").write_text(json.dumps(dict(
-            calls=self.calls, answer=self.answer, provider_error={})))
         output = self.launch("--block-hosts", "analytics.example")
         self.assertIn("WARNING: kenji: incomplete", output)
         run, = (self.work / "runs").iterdir()
@@ -211,8 +216,7 @@ esac
         other = self.work / ".android/avd/other.ini"
         other.parent.mkdir(parents=True)
         other.write_text("unrelated emulator")
-        (self.work / "plan.json").write_text(json.dumps(dict(
-            calls=self.calls, answer=self.answer, provider_error={}, cli={"interrupt_after_screen": True})))
+        self.cli = {"interrupt_after_screen": True}
         try:
             self.launch(status=143)
             for path in self.work.glob("*.pid"):
@@ -245,8 +249,7 @@ esac
     def test_reused_emulator_serial_cannot_receive_mission_actions(self):
         self.prepare_emulator()
         self.calls.append(("tap", {"x": 800, "y": 1500}))
-        (self.work / "plan.json").write_text(json.dumps(dict(
-            calls=self.calls, answer=self.answer, provider_error={}, cli={"replace_after_screen": True})))
+        self.cli = {"replace_after_screen": True}
         output = self.launch()
         self.assertIn("incomplete", output)
         log = (self.work / "device.log").read_text()
@@ -264,3 +267,39 @@ esac
 """)
         self.assertIn("0.177.1", self.launch(status=1))
         self.assertFalse((self.work / "create").exists())
+
+    def test_missing_serial_guard_cannot_fall_back_to_adb_on_path(self):
+        self.prepare_emulator()
+        (self.work / "scripts/android/shim/adb").chmod(0o600)
+        output = self.launch(status=1)
+        self.assertIn("shim", output)
+        self.assertFalse((self.work / "sessions").exists())
+        self.assertFalse((self.work / "create").exists())
+
+    def test_ambiguous_or_incomplete_personas_stop_before_provisioning(self):
+        self.prepare_emulator()
+        path = self.work / "personas.json"
+        grace = next(p for p in json.loads(path.read_text()) if p["id"] == "grace")
+        for records in ([grace, grace], [dict(grace, goal="")], [dict(grace, profile=None)]):
+            with self.subTest(records=len(records)):
+                path.write_text(json.dumps(records))
+                self.assertIn("personas.json", self.launch(status=1))
+                self.assertFalse((self.work / "create").exists())
+
+    def test_interruption_during_shutdown_waits_for_the_emulator(self):
+        self.prepare_emulator("other.app")
+        (self.work / "interrupt-shutdown").touch()
+        self.launch(status=130)
+        self.assertTrue((self.work / "shut-down").exists())
+        self.assertFalse(Path((self.work / "avds").read_text().strip()).exists())
+
+    def test_rejected_typing_stays_in_raw_notes_without_becoming_a_replay_step(self):
+        self.prepare_emulator()
+        self.calls.append(("type", {"text": "private value"}))
+        self.cli = {"replace_after_screen": True}
+        self.assertIn("incomplete", self.launch())
+        run, = (self.work / "runs").iterdir()
+        folder = run / "grace/results/grace"
+        self.assertTrue((folder / "actions.tsv").is_file())
+        self.assertFalse((folder / "trace.json").exists())
+        self.assertNotIn("shell input text", (self.work / "device.log").read_text())

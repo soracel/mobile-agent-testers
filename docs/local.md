@@ -33,7 +33,7 @@ Open `SUMMARY.md` in the printed `runs/local-…/` directory. A warning means
 the persona run is incomplete even if the command exits successfully.
 Look in `<persona>/results/` for `agent-output.json`, events, errors and
 `device.log`. Its `<persona>/` subdirectory contains the screenshots, screen
-trees, reports and `actions.tsv`. Replayable actions also produce
+trees, reports and `actions.tsv`. Complete runs with replayable actions also produce
 `trace.json` and `trace.params.json`. Keep the whole directory private,
 including typed values and partial evidence after interruption.
 

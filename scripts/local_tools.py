@@ -3,8 +3,11 @@ import importlib
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 from typing import Optional
+
+INTERRUPTS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
 def android_sdk() -> Path:
@@ -52,14 +55,11 @@ def tool_environment():
 def probe(*command: str, cwd: Optional[Path] = None) -> Optional[str]:
     """Run a local inventory query. Keep credentials and raw diagnostics out of other tools."""
     env = tool_environment()
-    login = command == ("codex", "login", "status")
-    if login and "CODEX_HOME" in os.environ:
-        env["CODEX_HOME"] = os.environ["CODEX_HOME"]
     if command[0] == "dotnet":
         env.update(DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true")
     try:
         return subprocess.run(command, cwd=cwd, env=env, check=True, stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT if login else subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                               text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None

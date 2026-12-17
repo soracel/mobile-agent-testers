@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import agent_status  # noqa: E402
 from codex_runner.briefs import select_brief  # noqa: E402
-from codex_runner.cli import VERSION, command, pinned_cli, valid_model_id  # noqa: E402
+from codex_runner.cli import VERSION, chatgpt_login, command, pinned_cli, valid_model_id  # noqa: E402
 from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
 from codex_runner.gate import ProviderError, gate, provider_reason  # noqa: E402
@@ -107,11 +107,7 @@ def run(settings, *, chatgpt=False):
     key = os.environ.pop("OPENAI_API_KEY", "")
     if chatgpt:
         require(not key, "ChatGPT sign-in without an API key")
-        if "CODEX_HOME" in os.environ:
-            env["CODEX_HOME"] = os.environ["CODEX_HOME"]
-        login = subprocess.run([cli, "login", "status"], env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, timeout=15)
-        require(login.returncode == 0 and login.stdout.strip() == b"Logged in using ChatGPT", "ChatGPT sign-in")
+        require(chatgpt_login(cli, env), "ChatGPT sign-in")
     else:
         require(key.strip(), "OPENAI_API_KEY")
     model = os.environ.get("MODEL", "")

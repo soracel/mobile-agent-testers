@@ -13,8 +13,9 @@ import time
 import traceback
 
 from local_build import prebuilt
-from local_mission import summarize, test_android
-from local_tools import android_sdk, tool_environment
+from local_devices import NETWORK_DELAY
+from local_mission import LocalMission, summarize
+from local_tools import INTERRUPTS, android_sdk, tool_environment
 
 
 class SetupError(Exception):
@@ -93,16 +94,26 @@ class Emulator:
                 self.boot(device["android_api"])
                 yield
             finally:
-                # Stop only the process group we started, even if the serial was never known.
-                if self.process.poll() is None:
-                    try:
-                        os.killpg(self.process.pid, signal.SIGTERM)
-                        self.process.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        os.killpg(self.process.pid, signal.SIGKILL)
-                        self.process.wait()
-                    except ProcessLookupError:
-                        self.process.wait()
+                self.stop()
+
+    def stop(self):
+        # A first Ctrl-C during shutdown must not skip the wait or forced cleanup.
+        previous = signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
+        try:
+            if self.process.poll() is None:
+                try:
+                    os.killpg(self.process.pid, signal.SIGTERM)
+                    self.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait()
+                except ProcessLookupError:
+                    self.process.wait()
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+    def tester_environment(self):
+        return dict(ANDROID_SERIAL=self.serial, ECR_REAL_ADB=self.tools["adb"], ECR_AVD_NAME=self.name)
 
     def root(self):
         self.adb("root")
@@ -158,7 +169,7 @@ class Emulator:
         if hosts:
             self.block(hosts)
         if device.get("network"):
-            delay = {"slow": "edge", "flaky": "500:3000"}[device["network"]]
+            delay = NETWORK_DELAY[device["network"]]
             self.adb("emu", "network", "speed", "edge")
             self.adb("emu", "network", "delay", delay)
         self.adb("install", "-g", str(apk), timeout=120)
@@ -188,7 +199,8 @@ def run_android(root, args, persona, tools, package):
                     raise SetupError("Cannot verify the Android APK and its package name.")
                 with emulator.start(persona["device"], package):
                     emulator.launch(persona, apk, app_id, args.block_hosts)
-                    test_android(root, work, results, args, persona, emulator, app_id)
+                    mission = LocalMission(root, work, results, args)
+                    mission.android(persona, emulator.tester_environment(), app_id)
             summarize(root, run, log)
         except SetupError as error:
             print(error)

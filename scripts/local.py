@@ -4,17 +4,18 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import sys
 
 from codex_runner.briefs import check_custom
-from codex_runner.cli import VERSION, valid_model_id
+from codex_runner.cli import VERSION, chatgpt_login, valid_model_id
 from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
 from local_android import run_android
 from local_build import check_builds
 from local_devices import android_devices, ios_devices
-from local_tools import check_host, probe, read_text
+from local_tools import INTERRUPTS, check_host, probe, read_text, tool_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVACY = """Local results stay in plaintext under runs/ (Git-ignored). No artifacts are uploaded.
@@ -27,6 +28,18 @@ class LocalParser(argparse.ArgumentParser):
         # argparse includes arbitrary values (even whole build commands) in errors.
         self.print_usage(sys.stderr)
         self.exit(2, "Invalid arguments. See python3 scripts/local.py --help.\n")
+
+
+def load_personas(errors):
+    try:
+        records = json.loads((ROOT / "personas.json").read_text(encoding="utf-8"))
+        personas = {p["id"]: p for p in records if isinstance(p["id"], str) and p["platform"]}
+        if len(personas) == len(records):
+            return personas
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    errors.append("Check personas.json for valid records with unique IDs and platforms.")
+    return {}
 
 
 def select(personas, platform, raw, errors):
@@ -52,7 +65,7 @@ def check_codex(model, errors):
     for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL", "LLM_BASE_URL"):
         if os.getenv(name):
             errors.append(f"Unset {name} to use the saved ChatGPT sign-in.")
-    if probe("codex", "login", "status") != "Logged in using ChatGPT":
+    if not chatgpt_login("codex", tool_environment()):
         errors.append("Install Codex CLI and use codex login to sign in with ChatGPT. API billing is disabled.")
 
 
@@ -90,7 +103,7 @@ def check_brief(brief, report, errors):
 
 def interrupted(signum, frame):
     # Let the runner unwind its process groups and disposable workspace once.
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for sig in INTERRUPTS:
         signal.signal(sig, signal.SIG_IGN)
     print("Local run interrupted. Keeping partial results.", file=sys.stderr)
     raise SystemExit(128 + signum)
@@ -115,7 +128,7 @@ def main():
     print(PRIVACY, flush=True)
     errors: list[str] = []
     args.block_hosts = block_hosts(args.block_hosts, errors)
-    personas = {p["id"]: p for p in json.loads((ROOT / "personas.json").read_text(encoding="utf-8"))}
+    personas = load_personas(errors)
     android = select(personas, "android", args.android, errors)
     ios = select(personas, "ios", args.ios, errors)
     if not android and not ios:
@@ -128,6 +141,8 @@ def main():
     check_codex(args.model, errors)
     if args.command == "run" and probe("codex", "--version") != VERSION:
         errors.append(f"Install {VERSION} for the restricted tester.")
+    if args.command == "run" and not shutil.which(str(ROOT / "scripts/android/shim/adb")):
+        errors.append("Restore the executable scripts/android/shim/adb before running a local tester.")
     actions, minutes = budgets(errors)
     args.brief = check_brief(args.brief, args.bug_report, errors)
     if android:
@@ -145,7 +160,7 @@ def main():
     print(f"Local check passed. ChatGPT sign-in. Budget per persona: {actions} actions, {minutes} minutes.")
     if args.command == "run":
         os.umask(0o077)
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        for sig in INTERRUPTS:
             signal.signal(sig, interrupted)
         return run_android(ROOT, args, android[0], tools, packages[android[0]["id"]])
     return 0

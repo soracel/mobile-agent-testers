@@ -20,6 +20,18 @@ def valid_model_id(model):
     return isinstance(model, str) and model != "codex" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model) is not None
 
 
+def chatgpt_login(cli, env):
+    """Check the same saved login at preflight and again when starting the mission."""
+    if "CODEX_HOME" in os.environ:
+        env["CODEX_HOME"] = os.environ["CODEX_HOME"]
+    try:
+        login = subprocess.run([cli, "login", "status"], env=env, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=15)
+        return login.returncode == 0 and login.stdout.strip() == b"Logged in using ChatGPT"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def pinned_cli(env):
     cli = shutil.which("codex")
     # The npm entry point uses /usr/bin/env node. Hosted macOS installs

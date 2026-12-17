@@ -87,6 +87,11 @@ class open:
         shutil.copy(Path.home() / f"resized-{{number}}.png", path)
 """)
 
+    def write_plan(self):
+        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
+                    cli=self.cli)
+        (self.work / "plan.json").write_text(json.dumps(plan))
+
 
 class Exploration(MobileFixture):
     def explore(self, expected_exit=0, *, workflow=None, **options):
@@ -107,9 +112,7 @@ class Exploration(MobileFixture):
         (self.work / "requests.jsonl").unlink(missing_ok=True)
         env.update(PYTHONPATH=str(self.work))
         env.update(options)
-        plan = dict(calls=self.calls, answer=self.answer, probes=self.probes, provider_error=self.provider_error,
-                    cli=self.cli)
-        (self.work / "plan.json").write_text(json.dumps(plan))
+        self.write_plan()
         proc = subprocess.run(command, cwd=self.work, env=env, text=True, capture_output=True, timeout=30)
         self.public = proc.stdout + proc.stderr
         self.assertEqual(proc.returncode, expected_exit, self.public)
