@@ -60,18 +60,39 @@ case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from th
 xcrun simctl launch "$UDID" "$APP_ID" || setup_failed
 sleep 8
 # Check screenshot and accessibility access before a paid session. Keep the
-# probe outside the evidence folder and isolated from the session's display memo.
+# probe isolated from the session's display memo and numbered evidence.
+TRANSLATION_FAILED=75
 check_screen() (
   probe=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ios-screen.XXXXXXXX") || exit 1
   trap 'rm -rf "$probe"' EXIT
   env -i PATH="$PATH" HOME="$HOME" RUNNER_TEMP="$probe" UDID="$UDID" APP_ID="$APP_ID" \
-    COLOR_FILTER="${COLOR_FILTER:-}" python3 scripts/ios/screen.py "$probe" 00 --json >/dev/null
-)
-if [ "${AGENT:-}" = codex ]; then
-  if ! check_screen; then
-    sleep 5
-    check_screen || exit 1
+    COLOR_FILTER="${COLOR_FILTER:-}" python3 scripts/ios/screen.py "$probe" 00 --json >/dev/null 2>"$probe/error" && exit 0
+  cat "$probe/error" >&2
+  # AXe can fail to translate the frontmost app even when simctl captures a PNG.
+  if grep -q '^Error: No translation object returned for simulator' "$probe/error"; then
+    if [ "${1:-}" = diagnose ] && [ -f "$probe/00-raw.png" ]; then
+      cp "$probe/00-raw.png" results/setup-screen.png || exit 1
+    fi
+    exit "$TRANSLATION_FAILED"
   fi
+  exit 1
+)
+screen_ready() {
+  local first second
+  check_screen && return 0
+  first=$?
+  sleep 5
+  check_screen diagnose && return 0
+  second=$?
+  [ "$first" = "$TRANSLATION_FAILED" ] && [ "$second" = "$TRANSLATION_FAILED" ] || return 1
+  # Recover this disposable Simulator only, and only once before the session.
+  xcrun simctl spawn "$UDID" launchctl kickstart -k user/foreground/com.apple.CoreSimulator.bridge || return 1
+  sleep 8
+  check_screen || return 1
+  rm -f results/setup-screen.png
+}
+if [ "${AGENT:-}" = codex ]; then
+  screen_ready || exit 1
 else
   python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
 fi

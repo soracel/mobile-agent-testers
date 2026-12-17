@@ -53,18 +53,25 @@ class IOSExploration(codex_mobile.Exploration):
     def tree(self, number, nodes):
         (self.work / f"tree-{number}.json").write_text(json.dumps(nodes))
 
-    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
-    def test_unavailable_initial_screen_stops_before_model_and_keeps_diagnostics_private(self):
+    def collect_failed_startup(self, error):
         workflow = self.dispatch(OPENAI_API_KEY="private-key")
         self.prepare_collection()
-        self.job.touch()
-        executable(self.bin / "axe", '#!/bin/sh\necho "private AXe capture failed" >&2\nexit 1\n')
+        self.job.touch()  # Setup failures precede the Codex job summary.
+        executable(self.bin / "axe", f'#!/bin/sh\necho "{error}" >&2\nexit 1\n')
         self.explore(expected_exit=1, workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
         self.assertFalse((self.work / "requests.jsonl").exists())
         self.assertFalse((self.work / "sessions").exists())
         out, _, _ = self.collect_workflow_results(workflow)
-        self.assertIn("private AXe capture failed", (out / "sven/results/device.log").read_text())
-        self.assertFalse((out / "sven/results/sven/01.png").exists())
+        saved = out / "sven/results"
+        self.assertIn(error, (saved / "device.log").read_text())
+        self.assertFalse((saved / "sven/01.png").exists())
+        self.assertFalse((saved / "agent-output.json").exists())
+        return saved
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_unavailable_initial_screen_stops_before_model_and_keeps_diagnostics_private(self):
+        self.collect_failed_startup("private AXe capture failed")
+        self.assertFalse(any("kickstart" in cmd for cmd in self.commands))
 
     def test_slow_screen_startup_retries_before_the_single_paid_session(self):
         executable(self.bin / "axe", DEVICE.replace('case "$*" in', '''
@@ -79,6 +86,27 @@ case "$*" in'''))
         self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
         self.assertIn("sven: finished (0 actions,", self.collected_status())
         self.assertFalse(list(self.work.glob("ios-screen.*")))
+
+    def test_translation_failure_recovers_only_the_assigned_simulator_before_codex(self):
+        restart = f"xcrun simctl spawn {UDID} launchctl kickstart -k user/foreground/com.apple.CoreSimulator.bridge"
+        executable(self.bin / "axe", DEVICE.replace('case "$*" in', f'''
+if ! grep -Fxq "{restart}" "$HOME/device.log"; then
+    echo "Error: No translation object returned for simulator. private detail" >&2
+    exit 1
+fi
+case "$*" in'''))
+        self.explore()
+        self.assertEqual(self.commands.count(restart), 1)
+        self.assertEqual((self.results / "device.log").read_text().count("private detail"), 2)
+        self.assertFalse((self.results / "setup-screen.png").exists())
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
+        self.assertIn("sven: finished (0 actions,", self.collected_status())
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_persistent_translation_failure_saves_only_private_setup_evidence(self):
+        saved = self.collect_failed_startup("Error: No translation object returned for simulator. private detail")
+        self.assertEqual(sum("kickstart" in cmd for cmd in self.commands), 1)
+        self.assertEqual((saved / "setup-screen.png").read_bytes(), (self.work / "screen-1.png").read_bytes())
 
     def test_blocked_goal_on_the_selected_simulator_has_point_sized_evidence(self):
         self.explore()
