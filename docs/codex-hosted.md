@@ -3,11 +3,12 @@
 [Issue #12](https://github.com/soracel/mobile-agent-testers/issues/12) covers the
 [Tiny Todo](../demo-app) Expo demo in GitHub Actions.
 
-**Android passed. Release verification remains open for iOS.** Anna completed
+**Android and iOS passed on hosted devices.** Anna completed
 the [keyboard reproduction](https://github.com/soracel/mobile-agent-testers/actions/runs/50020403351)
 and the [visual check](https://github.com/soracel/mobile-agent-testers/actions/runs/50021869839).
-Both replays passed. GitHub could not allocate a macOS runner for iOS.
-Sven still needs a hosted Simulator run and private evidence review.
+Both model-free Android replays passed. [Sven's iOS visual check](https://github.com/soracel/mobile-agent-testers/actions/runs/50044812601)
+passed on an Intel Mac with Simulator bridge recovery. The default
+Apple Silicon workflow remains unverified because GitHub could not assign a runner.
 
 ## GitHub Actions on 16 December 2026
 
@@ -117,12 +118,91 @@ absent from the reproduction steps, initial element list and initial XML.
   typed value or unmasked credentials. The same four deprecation warnings
   appeared.
 
+### iOS setup attempts
+
+GitHub cancelled the [Apple Silicon build](https://github.com/soracel/mobile-agent-testers/actions/runs/50023935256/job/154204338615)
+at [ee9f89c](https://github.com/soracel/mobile-agent-testers/commit/ee9f89c430cdeb01e79e7722e241ef7ac1533bd1)
+after 15 minutes without a runner. The capacity notice concerned macOS
+arm64. No build step or model session ran.
+
+The [iOS-only retry](https://github.com/soracel/mobile-agent-testers/actions/runs/50027077823)
+used a separate [verification branch](https://github.com/soracel/mobile-agent-testers/commit/9cbb08e86a4ba2454c0102a053c439e8cce4feb6).
+It selected `macos-15-intel` for both jobs and targeted x86_64 for the
+unsigned Simulator app. The demo, persona, CLI, model, device tools and
+encryption were unchanged. The issue branch still targets Apple Silicon.
+
+[Sven's job](https://github.com/soracel/mobile-agent-testers/actions/runs/50027077823/job/154222710654)
+installed Codex CLI 0.177.1 and launched the demo on an iPhone SE
+(3rd generation) with iOS 18.6. The first screen request failed with a
+closed device connection. GitHub marked the job successful, but the collector
+and decrypted status showed an incomplete run with `gpt-6.2-sol`, zero actions,
+exit 1 and `turn.failed`. There was no PNG, report or findings file.
+The three encrypted artifact ZIPs matched their digests. Public logs and
+annotations showed no reproduction text or unmasked credentials.
+
+[The capture check](https://github.com/soracel/mobile-agent-testers/actions/runs/50040658152/job/154266553924)
+used [a613203](https://github.com/soracel/mobile-agent-testers/commit/a613203947826504eaf7b276983828e704b4a6be)
+on the Intel branch. The Simulator captured the screen, but AXe 2.3.0
+could not read the accessibility tree on either attempt. The job stopped
+before starting Codex. Decryption recovered the setup error in `device.log`.
+There was no session, persona status, report or numbered evidence. All
+three ZIP digests and encrypted contents passed inspection. Public logs and
+annotations showed no input, private diagnostics or unmasked credentials.
+
+### iOS visual check
+
+[Sven's successful job](https://github.com/soracel/mobile-agent-testers/actions/runs/50044812601/job/154283080963)
+used [c8820c4](https://github.com/soracel/mobile-agent-testers/commit/c8820c408bcbd135f0655781ee362678e16fdb35).
+The private log confirmed two matching AXe translation errors. The runner
+restarted the assigned Simulator's bridge once. The next capture succeeded
+before Codex started. No setup image remained. If the second probe hits
+this error and setup fails, an unnumbered diagnostic image stays in the
+encrypted results. The [upstream investigation](https://github.com/getsentry/MobileBuildMCP/issues/458)
+describes a similar symptom. This run does not establish its root cause.
+
+- The iPhone SE (3rd generation) ran iOS 18.6 without device fallback.
+  The runner set sv-SE, dark mode, the largest accessibility text size,
+  increased contrast and reduced motion. The PNGs show a Swedish keyboard,
+  dark interface and large text. Static images cannot independently confirm
+  the contrast and motion settings.
+- Codex CLI 0.177.1 used `gpt-6.2-sol` in one session. The
+  [Actions summary](https://github.com/soracel/mobile-agent-testers/actions/runs/50044812601#summary-154283080963),
+  collector and private summary agreed on two actions, 8,060 input tokens
+  and 474 output tokens. The decrypted status showed exit 0 and `turn.completed`.
+- All three 375 × 667 PNGs matched the device events byte for byte. The
+  button color was absent from both the reproduction input and the initial
+  element list. Sven tapped the field and entered the corresponding word.
+  It was visible in the last image. No paste alert appeared in the captures.
+- The linked report and findings agreed that the synthetic mismatch did
+  not reproduce. Their evidence links resolved, including those for two
+  incidental layout findings. Both matched the cited screens.
+- All three ZIP digests matched. The results ZIP held only `sven.key.bin`
+  and `sven.tgz.enc`. The app and build log were encrypted. Public logs,
+  annotations and the summary showed no report text, typed value, private
+  diagnostics or unmasked credentials. Four warnings concerned Actions
+  deprecations and one concerned Homebrew support for Intel.
+
 ## Offline checks on 17 December 2026
 
-**446 passed, 5 skipped, 0 failures** on Apple Silicon with Python 3.13.18,
-Bash 3.2, PowerShell 7.7.1 and Node 24.7.0. Two template-key checks passed
+On the [issue branch at ee9f89c](https://github.com/soracel/mobile-agent-testers/commit/ee9f89c430cdeb01e79e7722e241ef7ac1533bd1),
+**446 passed, 5 skipped, 0 failures**. The table below covers that checkout.
+The suite ran on Apple Silicon with Python 3.13.18, Bash 3.2, PowerShell
+7.7.1 and Node 24.7.0. Two template-key checks passed
 in the setup suite before configuration and skipped once the fork had its
 own key. The three opt-in Playwright checks were outside the mobile run.
+
+With the Intel branch's capture check at `a613203`, **448 passed, 5 skipped,
+0 failures**. All 64 mobile tests passed.
+Two additional simulated iOS cases covered a temporary capture failure
+followed by one session and a persistent failure before any model request.
+In the latter case the collector recovered the diagnostic from encrypted
+`results/device.log`. Setup failed before Codex could write a persona status.
+
+At `c8820c4` on the Intel branch, **450 passed, 5 skipped, 0 failures**.
+The [66 mobile tests](https://github.com/soracel/mobile-agent-testers/tree/c8820c408bcbd135f0655781ee362678e16fdb35/tests)
+included two additional cases for a simulated bridge restart. A recovered
+device started one session. A persistent failure started none and the
+collector recovered only setup diagnostics, including the unnumbered PNG.
 
 With those tools, Git, OpenSSL and `codex-cli 0.177.1` on PATH, activate
 a Python virtual environment and run these commands from the repository root.
@@ -155,6 +235,9 @@ Use the branch containing the fork's own `results_public.pem` and keep its
 private half on the collection machine. Each persona uses API credit.
 For Android alone set `ios_personas=none`. For iOS alone set
 `android_personas=none` and remove `replay_path`.
+To repeat the Intel check on this fork, use `--ref codex/12-ios-intel`
+with the iOS-only inputs. That branch targets the Expo demo. Other build
+paths, including MAUI's arm64 target, were outside this check.
 
 The following visual check uses a synthetic report. It makes the color of
 the button essential to the test without supplying the answer. A verdict
@@ -190,8 +273,10 @@ and limitations here. Use these checks to review each new run.
 
 - [x] Android completed the device, visual evidence, collection, privacy and
   replay checks above.
-- [ ] iOS still needs the device, visual evidence, collection and privacy
-  checks below on a hosted Simulator.
+- [x] iOS completed the device, visual evidence, collection and privacy
+  checks on the Intel verification branch.
+- [ ] The default Apple Silicon runner and startup path without the Intel
+  branch's recovery changes remain unverified.
 
 1. Verify the tester job installed Codex CLI 0.177.1 and used the selected
    model. Record the actual device and any fallback. Compare settings with
