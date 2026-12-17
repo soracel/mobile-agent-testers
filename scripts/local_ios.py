@@ -142,23 +142,31 @@ class Simulator:
         match = re.fullmatch(rf"{re.escape(bundle)}: ([1-9][0-9]*)", launched)
         if not match:
             raise SetupError("Cannot verify the Simulator app's launch identifier.")
-        # A running app can be in the background. Wait for its process to own
-        # the frontmost accessibility tree, without saving another app's UI.
+        # On first boot AXe can lag simctl launch by tens of seconds. Require
+        # the launched process to own the foreground without saving another app's UI.
         pid = int(match[1])
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
+        timeout = 90
+        deadline = time.monotonic() + timeout
+        reason = "AXe was unavailable"
+        while (remaining := deadline - time.monotonic()) > 0:
             try:
                 output = subprocess.check_output(["axe", "describe-ui", "--udid", self.udid], env=self.env,
-                                                 stdin=subprocess.DEVNULL, stderr=self.log, timeout=5)
+                                                 stdin=subprocess.DEVNULL, stderr=self.log, timeout=min(15, remaining))
                 tree = json.loads(output)
                 root = tree[0] if isinstance(tree, list) and tree else tree
-                if (isinstance(root, dict) and root.get("type") == "Application"
-                        and type(root.get("pid")) is int and root["pid"] == pid):
+                if (not isinstance(root, dict) or root.get("type") != "Application"
+                        or type(root.get("pid")) is not int):
+                    reason = "AXe did not identify a foreground app"
+                elif root["pid"] == pid:
                     return
+                else:
+                    reason = "AXe reported a different foreground process"
+            except subprocess.TimeoutExpired:
+                reason = "AXe timed out"
             except (ValueError, subprocess.SubprocessError):
-                pass  # SpringBoard and the accessibility bridge can still be starting.
-            time.sleep(0.5)
-        raise SetupError("Cannot verify the launched app in the foreground. Check AXe and the Simulator app.")
+                reason = "AXe could not read the interface"
+            time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+        raise SetupError(f"Cannot verify the launched app in the foreground after {timeout} seconds. {reason}.")
 
 
 def run_ios(mission: LocalMission, persona, log, *, target: SimulatorTarget):

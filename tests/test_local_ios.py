@@ -57,6 +57,12 @@ class LocalIOS(LocalRun):
 
     def setUp(self):
         super().setUp()
+        # Keep the stand-in runtime and Sven's device in sync even with a local override.
+        path = self.work / "personas.json"
+        personas = json.loads(path.read_text())
+        sven = next(p for p in personas if p["id"] == self.persona)
+        sven["device"].update(simulator=MODEL, ios=18)
+        path.write_text(json.dumps(personas))
         self.screens(2, (750, 1334), (375, 667))
         self.env.update(UDID="unrelated")
         self.app = self.work / "private Shop.app"
@@ -155,9 +161,37 @@ class LocalIOS(LocalRun):
         self.assertFalse(list(run.rglob("*.ips")))
         self.assertNotIn("unrelated-mac-app", str(requests))
 
+    def slow_foreground_checks(self):
+        # Charge each AXe probe 15 seconds on the launcher's clock only.
+        with (self.work / "sitecustomize.py").open("a") as hooks:
+            hooks.write("""
+import subprocess, sys, time  # Keep subprocess timeouts on the real clock.
+if sys.argv[0].endswith("local.py"):
+    clock = time.monotonic
+    log = Path.home() / "device.log"
+    def elapsed():
+        probes = log.read_text().count("axe describe-ui ") if log.exists() else 0
+        return clock() + 15 * probes
+    time.monotonic = elapsed
+""")
+
+    def test_cold_launch_waits_for_the_app_to_replace_the_initial_foreground(self):
+        self.slow_foreground_checks()
+        describe = f'"describe-ui --udid {UDID}")'
+        executable(self.bin / "axe", DEVICE.replace(describe, describe + """
+    if [ ! -f "$HOME/started" ]; then
+      touch "$HOME/started"
+      echo '[{"type":"Application","pid":77}]'
+      exit 0
+    fi"""))
+        self.assertIn("sven: finished", self.launch())
+        self.assertTrue((self.work / "started").exists())
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
+
     def test_running_app_in_background_cannot_start_a_mission(self):
+        self.slow_foreground_checks()
         executable(self.bin / "axe", DEVICE.replace('"pid":421', '"pid":4210'))
-        self.assertIn("foreground", self.launch(status=1))
+        self.assertIn("different foreground process", self.launch(status=1))
         self.assertIn(f"axe describe-ui --udid {UDID}", self.commands)
         self.assertFalse((self.work / "sessions").exists())
         self.assertFalse((self.work / "requests.jsonl").exists())

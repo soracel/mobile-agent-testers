@@ -47,8 +47,9 @@ The launcher checks the bundle, its arm64 executable and their minimum
 iOS versions against the selected runtime. It copies the app into a
 temporary directory and creates a fresh arm64 Simulator with the exact model
 and iOS major version. It sets the language, keyboard, location and display
-preferences on that Simulator. After installation and launch, AXe must see
-the launched process in the foreground before the restricted tester starts.
+preferences on that Simulator. After launch, the launcher waits up to 90 seconds
+for AXe to identify the app's process in the foreground. The tester's time
+budget starts only after this check passes.
 The launcher removes its Simulator and temporary copy after success, failure
 or Ctrl-C. You can leave other Simulators running.
 
