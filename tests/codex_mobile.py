@@ -93,6 +93,39 @@ class open:
         (self.work / "plan.json").write_text(json.dumps(plan))
 
 
+class LocalRun(MobileFixture):
+    command: list[str]
+
+    def setUp(self):
+        super().setUp()
+        self.env = dict(HOME=str(self.work), TMPDIR=str(self.work), PATH=f"{self.bin}:{os.defpath}",
+                        PYTHONPATH=f"{self.work}:{self.work}/scripts/{self.platform}",
+                        CODEX_HOME=str(self.work / "login"), ANTHROPIC_API_KEY="private-other")
+        (self.work / "login").mkdir()
+        executable(self.bin / "uname", "#!/bin/sh\necho Darwin arm64\n")
+        for name in ("gh", "curl", "npm", "claude"):
+            executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
+
+    def launch(self, *args, status=0):
+        self.write_plan()
+        proc = subprocess.run([*self.command, *args], cwd=self.work, env=self.env,
+                              text=True, capture_output=True, timeout=30)
+        output = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, status, output)
+        self.assertNotIn("private", output)
+        self.assertNotIn("Traceback", output)
+        self.assertFalse((self.work / "unexpected").exists())
+        return output
+
+    def assert_restricted_session(self):
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
+        requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
+        self.assertEqual([t["name"] for t in requests[0]["tools"]], ["mcp__device"])
+        self.assertIn("1 actions and 7 minutes", requests[0]["input"][0]["content"][0]["text"])
+        self.assertEqual(requests[-1]["tools"], [])
+        return requests
+
+
 class Exploration(MobileFixture):
     def explore(self, expected_exit=0, *, workflow=None, **options):
         env = dict(PATH=f"{self.bin}:{os.defpath}", HOME=str(self.work), RUNNER_TEMP=str(self.work))

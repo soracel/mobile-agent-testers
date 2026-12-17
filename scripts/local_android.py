@@ -1,7 +1,6 @@
 """Provision one disposable Android emulator for a local persona run."""
 from contextlib import contextmanager
 import os
-from pathlib import Path
 import re
 import secrets
 import shlex
@@ -9,18 +8,22 @@ import shutil
 import signal
 import socket
 import subprocess
-import tempfile
 import time
-import traceback
 
-from local_build import prebuilt
+import ecr_trace
+from local_build import valid_apk
 from local_devices import NETWORK_DELAY
-from local_mission import LocalMission, summarize
-from local_tools import INTERRUPTS, android_sdk, tool_environment
+from local_mission import SetupError
+from local_tools import android_sdk, defer_interrupts, tool_environment
 
 
-class SetupError(Exception):
-    """Only fixed guidance is safe to show outside the private results."""
+def tester_path(root):
+    shim = root / "scripts/android/shim/adb"
+    path = str(shim.parent) + os.pathsep + os.environ["PATH"]
+    # A path separator in the checkout name can make adb resolve to another tool.
+    if shutil.which("adb", path=path) != str(shim):
+        raise ValueError("Check the executable scripts/android/shim/adb and the checkout path.")
+    return path
 
 
 class Emulator:
@@ -99,8 +102,7 @@ class Emulator:
 
     def stop(self):
         # A first Ctrl-C during shutdown must not skip the wait or forced cleanup.
-        previous = signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
-        try:
+        with defer_interrupts():
             if self.process.poll() is None:
                 try:
                     os.killpg(self.process.pid, signal.SIGTERM)
@@ -110,8 +112,6 @@ class Emulator:
                     self.process.wait()
                 except ProcessLookupError:
                     self.process.wait()
-        finally:
-            signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
     def tester_environment(self):
         return dict(ANDROID_SERIAL=self.serial, ECR_REAL_ADB=self.tools["adb"], ECR_AVD_NAME=self.name)
@@ -191,33 +191,32 @@ class Emulator:
             raise SetupError("Could not verify the APK's package in the foreground.")
 
 
-def run_android(root, args, persona, tools, package):
-    runs = root / "runs"
-    runs.mkdir(exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
-    results = run / persona["id"] / "results"
-    results.mkdir(parents=True)
-    print(f"Private results: runs/{run.name}/", flush=True)
-    with (results / "device.log").open("wb", buffering=0) as log:
-        try:
-            with tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp)
-                emulator = Emulator(tools, work, log)
-                apk = work / "app.apk"
-                shutil.copyfile(args.apk_path, apk)
-                app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
-                if not prebuilt(apk, "android") or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
-                    raise SetupError("Cannot verify the Android APK and its package name.")
-                with emulator.start(persona["device"], package):
-                    emulator.launch(persona, apk, app_id, args.block_hosts)
-                    mission = LocalMission(root, work, results, args)
-                    mission.android(persona, emulator.tester_environment(), app_id)
-            summarize(root, run, log)
-        except SetupError as error:
-            print(error)
-            return 1
-        except Exception:
-            log.write(traceback.format_exc().encode())
-            print("Android run failed. Check the saved device.log.")
-            return 1
-    return 0
+def save_trace(pid, app_id):
+    # Text can be noted before dispatch. Only replay a verified mission.
+    ecr_trace.main([f"results/{pid}", "--persona", pid, "--app-id", app_id,
+                    "--agent-output", "results/agent-output.json"])
+
+
+def run_android(mission, persona, log, *, tools, package):
+    work, args = mission.work, mission.args
+    emulator = Emulator(tools, work, log)
+    apk = work / "app.apk"
+    shutil.copyfile(args.apk_path, apk)
+    app_id = emulator.command(tools["aapt2"], "dump", "packagename", str(apk))
+    if not valid_apk(apk) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_id):
+        raise SetupError("Cannot verify the Android APK and its package name.")
+    with emulator.start(persona["device"], package):
+        emulator.launch(persona, apk, app_id, args.block_hosts)
+        actions = mission.results / persona["id"] / "actions.tsv"
+        actions.parent.mkdir()
+        actions.touch()
+        env = emulator.tester_environment()
+        env.update(PATH=tester_path(mission.root), ECR_ACTION_LOG=str(actions))
+        device = persona["device"]
+        settings = (f"Device: {device['name']}, font scale x{device['font_scale']}, theme {device['theme']}, "
+                    f"language {persona['locale']}.")
+        if device.get("increase_contrast"):
+            settings += " High contrast text on."
+        if device.get("network"):
+            settings += f" {device['network']} network."
+        mission.test(persona, env, app_id, settings, on_complete=save_trace)

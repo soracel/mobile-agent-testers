@@ -10,37 +10,54 @@ from local_tools import android_sdk, installed, probe, read_text, require
 DETECT = Path(__file__).resolve().parent / "build/detect.sh"
 
 
-def prebuilt(path, platform):
+def valid_apk(path):
     try:
-        if platform == "android":
-            if path.suffix != ".apk" or not path.is_file():
-                return False
-            with zipfile.ZipFile(path) as archive:
-                names = archive.namelist()
-                abis = {name.split("/")[1] for name in names if name.startswith("lib/") and name.endswith(".so")}
-                return "AndroidManifest.xml" in names and (not abis or "arm64-v8a" in abis)
-        if path.suffix != ".app" or not path.is_dir():
+        if path.suffix != ".apk" or not path.is_file():
             return False
-        try:
-            info = plistlib.loads((path / "Info.plist").read_bytes())
-        except Exception:
-            # plistlib can propagate arbitrary XML or field conversion errors, including AttributeError.
-            return False
-        if not isinstance(info, dict) or not info.get("CFBundleIdentifier"):
-            return False
-        binary = info.get("CFBundleExecutable", "")
-        if binary != Path(binary).name or "iPhoneSimulator" not in info.get("CFBundleSupportedPlatforms", []):
-            return False
-        executable = (path / binary).absolute()
-        if not installed(executable) or not os.access(executable, os.X_OK):
-            return False
-        build = probe("xcrun", "vtool", "-arch", "arm64", "-show-build", str(executable))
-        return any(line.split() == ["platform", "IOSSIMULATOR"] for line in (build or "").splitlines())
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            abis = {name.split("/")[1] for name in names if name.startswith("lib/") and name.endswith(".so")}
+            return "AndroidManifest.xml" in names and (not abis or "arm64-v8a" in abis)
     except (OSError, ValueError, TypeError, zipfile.BadZipFile):
         return False
 
 
-def check_builds(args, android, ios, errors):
+def simulator_bundle_id(path, version):
+    """Return the launch identifier only for an executable arm64 Simulator app."""
+    if path.suffix != ".app" or not path.is_dir():
+        return None
+    try:
+        info = plistlib.loads((path / "Info.plist").read_bytes())
+    except Exception:
+        # plistlib can propagate arbitrary XML or field conversion errors, including AttributeError.
+        return None
+    if not isinstance(info, dict):
+        return None
+    bundle = info.get("CFBundleIdentifier")
+    binary = info.get("CFBundleExecutable")
+    platforms = info.get("CFBundleSupportedPlatforms")
+    if (not isinstance(bundle, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9-]+)*", bundle)
+            or not isinstance(binary, str) or not binary or binary != Path(binary).name
+            or not isinstance(platforms, list) or "iPhoneSimulator" not in platforms):
+        return None
+    executable = (path / binary).absolute()
+    if not installed(executable) or not os.access(executable, os.X_OK):
+        return None
+    build = probe("xcrun", "vtool", "-arch", "arm64", "-show-build", str(executable))
+    fields = [line.split() for line in (build or "").splitlines()]
+    if ["platform", "IOSSIMULATOR"] not in fields:
+        return None
+    minimums = [info.get("MinimumOSVersion", "0")]
+    minimums.extend(" ".join(line[1:]) for line in fields if line[:1] == ["minos"])
+    for minimum in minimums:
+        if not isinstance(minimum, str) or not re.fullmatch(r"[0-9]{1,4}(?:\.[0-9]{1,4}){0,2}", minimum):
+            return None
+        if version and tuple(map(int, minimum.split("."))) > version + (0, 0):
+            return None
+    return bundle
+
+
+def check_builds(args, android, ios, errors, *, ios_targets):
     needs_project = False
     automatic = []
     for selected, platform, command, path, flag, suffix in (
@@ -58,9 +75,14 @@ def check_builds(args, android, ios, errors):
         elif path is None:
             needs_project = True
             automatic.append(platform)
-        elif not prebuilt(path, platform):
-            kind = "arm64-compatible Android APK" if platform == "android" else "arm64 iOS Simulator .app"
-            errors.append(f"Supply a readable prebuilt {kind} with {flag}.")
+        elif platform == "android":
+            if not valid_apk(path):
+                errors.append(f"Supply a readable prebuilt arm64-compatible Android APK with {flag}.")
+        else:
+            oldest = min((target.version for target in ios_targets.values()), default=None)
+            if not simulator_bundle_id(path, oldest):
+                errors.append("Supply a readable prebuilt arm64 iOS Simulator .app compatible with "
+                              f"the selected iOS versions using {flag}.")
     if "android" in automatic:
         require(["java", "javac"], errors, "Install a JDK and add these tools to PATH")
         if not any(installed(p) for p in android_sdk().glob("platforms/android-*/android.jar")):

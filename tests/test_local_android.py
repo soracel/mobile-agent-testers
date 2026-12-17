@@ -4,33 +4,27 @@ import os
 from pathlib import Path
 import signal
 import shutil
-import subprocess
 import sys
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from codex_mobile import MobileFixture, executable  # noqa: E402
+from codex_mobile import LocalRun, executable  # noqa: E402
 
 
-class LocalAndroid(MobileFixture):
+class LocalAndroid(LocalRun):
     platform = "android"
     persona = "grace"
 
     def setUp(self):
         super().setUp()
         self.screens(2, (1080, 1920), (540, 960))
-        self.env = dict(HOME=str(self.work), TMPDIR=str(self.work), PATH=f"{self.bin}:{os.defpath}",
-                        ANDROID_HOME=str(self.work / "sdk"), ANDROID_SERIAL="unrelated-phone",
-                        PYTHONPATH=f"{self.work}:{self.work}/scripts/android",
-                        CODEX_HOME=str(self.work / "login"), ANTHROPIC_API_KEY="private-other")
-        (self.work / "login").mkdir()
+        self.env.update(ANDROID_HOME=str(self.work / "sdk"), ANDROID_SERIAL="unrelated-phone")
         image = self.work / "sdk/system-images/android-34/google_apis/arm64-v8a/system.img"
         image.parent.mkdir(parents=True)
         image.write_bytes(b"system")
         self.apk = self.work / "private app.apk"
         self.package("arm64-v8a")
-        executable(self.bin / "uname", "#!/bin/sh\necho Darwin arm64\n")
-        for name in ("gh", "curl", "npm", "gradle", "sdkmanager", "adb", "emulator", "claude"):
+        for name in ("gradle", "sdkmanager", "adb", "emulator"):
             executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
         executable(self.bin / "avdmanager", """#!/bin/sh
 if [ "$*" = 'list device -c' ]; then echo pixel_7; echo pixel_4; exit; fi
@@ -39,17 +33,6 @@ exit 1
 """)
         self.command = [sys.executable, "scripts/local.py", "run", "--android", self.persona,
                         "--model", "codex:gpt-6.2-sol", "--apk-path", self.apk.name]
-
-    def launch(self, *args, status=0):
-        self.write_plan()
-        proc = subprocess.run([*self.command, *args], cwd=self.work, env=self.env,
-                              text=True, capture_output=True, timeout=30)
-        output = proc.stdout + proc.stderr
-        self.assertEqual(proc.returncode, status, output)
-        self.assertNotIn("private", output)
-        self.assertNotIn("Traceback", output)
-        self.assertFalse((self.work / "unexpected").exists())
-        return output
 
     def package(self, abi):
         with zipfile.ZipFile(self.apk, "w") as archive:
@@ -196,11 +179,7 @@ esac
         output = self.launch()
         self.assertIn("host blocking is off", output)
         self.assertIn("grace: finished", output)
-        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
-        requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
-        self.assertEqual([t["name"] for t in requests[0]["tools"]], ["mcp__device"])
-        self.assertIn("1 actions and 7 minutes", requests[0]["input"][0]["content"][0]["text"])
-        self.assertEqual(requests[-1]["tools"], [])
+        self.assert_restricted_session()
         run, = (self.work / "runs").iterdir()
         self.assertEqual(run.stat().st_mode & 0o077, 0)
         self.assertIn("1 complete, 0 incomplete", (run / "SUMMARY.md").read_text())
