@@ -16,7 +16,12 @@ UDID, APP = os.environ["UDID"], os.environ.get("APP_ID", "")
 
 
 def run(*a, check=False):
-    return subprocess.run(list(a), capture_output=True, text=True, timeout=60, check=check).stdout
+    try:
+        return subprocess.run(list(a), capture_output=True, text=True, timeout=60, check=check).stdout
+    except subprocess.CalledProcessError as error:
+        # Strict captures send stderr to the private runner diagnostics.
+        print(error.stderr, file=sys.stderr)
+        raise
 
 
 def walk(n, acc):

@@ -59,8 +59,20 @@ export APP_ID
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid bundle id from the app or app_id: refusing to launch it"; exit 1 ;; esac
 xcrun simctl launch "$UDID" "$APP_ID" || setup_failed
 sleep 8
-# Claude's warmup stores the width in points. Codex starts with its own numbered capture.
-if [ "${AGENT:-}" != codex ]; then
+# Check screenshot and accessibility access before a paid session. Keep the
+# probe outside the evidence folder and isolated from the session's display memo.
+check_screen() (
+  probe=$(mktemp -d "${RUNNER_TEMP:-/tmp}/ios-screen.XXXXXXXX") || exit 1
+  trap 'rm -rf "$probe"' EXIT
+  env -i PATH="$PATH" HOME="$HOME" RUNNER_TEMP="$probe" UDID="$UDID" APP_ID="$APP_ID" \
+    COLOR_FILTER="${COLOR_FILTER:-}" python3 scripts/ios/screen.py "$probe" 00 --json >/dev/null
+)
+if [ "${AGENT:-}" = codex ]; then
+  if ! check_screen; then
+    sleep 5
+    check_screen || exit 1
+  fi
+else
   python3 scripts/ios/screen.py "$RUNNER_TEMP/warmup" 00 >/dev/null 2>&1 || true
 fi
 # Optional screen recording, kept in results/ (encrypted like the rest)

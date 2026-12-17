@@ -75,7 +75,15 @@ class Device:
         self.count += 1
         number = f"{self.count:02}"
         script = f"scripts/{self.platform}/screen.py"
-        raw = subprocess.check_output([sys.executable, script, self.folder, number, "--json"])
+        # The CLI may only report a closed MCP transport if the capture fails.
+        # Keep the underlying diagnostic beside the encrypted evidence.
+        stderr = subprocess.PIPE if self.platform == "ios" else None
+        try:
+            raw = subprocess.check_output([sys.executable, script, self.folder, number, "--json"], stderr=stderr)
+        except subprocess.CalledProcessError as error:
+            if error.stderr:
+                (self.folder / "capture-errors.txt").write_bytes(error.stderr)
+            raise
         screen = json.loads(raw)
         w, h = self.size = screen["width"], screen["height"]
         actions = action_count(self.count)

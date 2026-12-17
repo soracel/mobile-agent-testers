@@ -5,6 +5,7 @@ from pathlib import Path
 import plistlib
 import struct
 import sys
+import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_mobile  # noqa: E402
@@ -17,7 +18,8 @@ env | grep -E 'KEY|TOKEN|MOBILE_SESSION' >> "$HOME/leaks"
 echo 'private device diagnostic' >&2
 case "$*" in
   "simctl io "*" screenshot "*)
-    n=$(grep -c ' screenshot ' "$HOME/device.log")
+    n=$(grep ' screenshot ' "$HOME/device.log" | grep -vc '/00-raw.png')
+    if [ "$n" = 0 ]; then n=1; fi
     echo "$n" > "$HOME/count"
     cp "$HOME/screen-$n.png" "$6" ;;
   "describe-ui "*)
@@ -50,6 +52,33 @@ class IOSExploration(codex_mobile.Exploration):
 
     def tree(self, number, nodes):
         (self.work / f"tree-{number}.json").write_text(json.dumps(nodes))
+
+    @unittest.skipUnless((codex_mobile.ROOT / "tests/node_modules/@actions/expressions").is_dir(), "workflow dependencies")
+    def test_unavailable_initial_screen_stops_before_model_and_keeps_diagnostics_private(self):
+        workflow = self.dispatch(OPENAI_API_KEY="private-key")
+        self.prepare_collection()
+        self.job.touch()
+        executable(self.bin / "axe", '#!/bin/sh\necho "private AXe capture failed" >&2\nexit 1\n')
+        self.explore(expected_exit=1, workflow=workflow, GITHUB_ACTIONS="true", GITHUB_STEP_SUMMARY=str(self.job))
+        self.assertFalse((self.work / "requests.jsonl").exists())
+        self.assertFalse((self.work / "sessions").exists())
+        out, _, _ = self.collect_workflow_results(workflow)
+        self.assertIn("private AXe capture failed", (out / "sven/results/device.log").read_text())
+        self.assertFalse((out / "sven/results/sven/01.png").exists())
+
+    def test_slow_screen_startup_retries_before_the_single_paid_session(self):
+        executable(self.bin / "axe", DEVICE.replace('case "$*" in', '''
+if [ ! -f "$HOME/ready" ]; then
+    touch "$HOME/ready"
+    echo "private AXe starting up" >&2
+    exit 1
+fi
+case "$*" in'''))
+        self.explore()
+        self.assertIn("private AXe starting up", (self.results / "device.log").read_text())
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
+        self.assertIn("sven: finished (0 actions,", self.collected_status())
+        self.assertFalse(list(self.work.glob("ios-screen.*")))
 
     def test_blocked_goal_on_the_selected_simulator_has_point_sized_evidence(self):
         self.explore()
@@ -96,7 +125,8 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertEqual((self.work / "paste").read_text(), text)
         observed = [line.split()[1] if line.startswith("axe ") else line.split()[2] for line in self.commands
                     if line.startswith(("axe tap", "axe describe-ui", "xcrun simctl io", "xcrun simctl pbcopy"))]
-        self.assertEqual(observed[:8], ["io", "describe-ui", "tap", "io", "describe-ui", "pbcopy", "io", "describe-ui"])
+        self.assertEqual(observed[:10], ["io", "describe-ui", "io", "describe-ui", "tap", "io", "describe-ui",
+                                         "pbcopy", "io", "describe-ui"])
         for line in self.commands:
             self.assertIn(UDID, line)
         for gesture in ("tap -x 250 -y 520", "key-combo --modifiers 227 --key 25", "key 40",
@@ -115,6 +145,7 @@ class IOSExploration(codex_mobile.Exploration):
         self.calls += [("tap", dict(x=250, y=520)), ("enter", {})]
         self.explore()
         self.assert_incomplete()
+        self.assertIn("missing screen tree", (self.folder / "capture-errors.txt").read_text())
         self.assertIn(f"axe tap -x 250 -y 520 --udid {UDID}", self.commands)
         self.assertFalse(any("axe key" in line for line in self.commands))
 
