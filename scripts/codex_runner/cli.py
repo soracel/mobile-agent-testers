@@ -44,11 +44,19 @@ def pinned_cli(env):
     return cli
 
 
+def model_catalog(cli, env, *, bundled, cwd=None):
+    args = [cli, "debug", "models"]
+    if bundled:
+        args.append("--bundled")
+    catalog = subprocess.run(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                             capture_output=True, check=True, timeout=15)
+    return json.loads(catalog.stdout)["models"]
+
+
 def command(cli, work, port, env, session, device, chatgpt=True):
     # Take only the pinned model, with no shell, file editing or deferred tools.
-    catalog = subprocess.run([cli, "debug", "models", "--bundled"], cwd=work,
-                             env=env, capture_output=True, check=True, timeout=15)
-    model, = [m for m in json.loads(catalog.stdout)["models"] if m["slug"] == session.model]
+    catalog = model_catalog(cli, env, bundled=True, cwd=work)
+    model, = [m for m in catalog if m["slug"] == session.model]
     model.update(shell_type="disabled", apply_patch_tool_type=None, supports_search_tool=False,
                  experimental_supported_tools=[], use_responses_lite=False)
     model.pop("tool_mode", None)

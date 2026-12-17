@@ -38,7 +38,7 @@ echo "$*" >> "$HOME/unexpected"
 exit 1
 """)
         self.command = [sys.executable, "scripts/local.py", "run", "--android", self.persona,
-                        "--model", "codex:gpt-5.5", "--apk-path", self.apk.name]
+                        "--model", "codex:gpt-6.2-sol", "--apk-path", self.apk.name]
 
     def launch(self, *args, status=0):
         self.write_plan()
@@ -61,6 +61,27 @@ exit 1
         output = self.launch(status=1)
         self.assertIn("arm64-compatible Android APK", output)
         self.assertFalse((self.work / "sessions").exists())
+
+    def test_bundled_model_missing_from_chatgpt_stops_before_boot_without_fallback(self):
+        self.prepare_emulator()
+        self.command[self.command.index("codex:gpt-6.2-sol")] = "codex:gpt-5.5"
+        output = self.launch(status=1)
+        self.assertIn("codex debug models", output)
+        self.assertFalse((self.work / "create").exists())
+        self.assertFalse((self.work / "sessions").exists())
+
+    def test_provider_rejection_before_first_screen_identifies_unavailable_model(self):
+        self.prepare_emulator()
+        self.provider_error = dict(status=400, code=None, before_screen=True,
+                                   message="The 'private' model is not supported with a ChatGPT account.")
+        output = self.launch()
+        self.assertIn("incomplete (model unavailable) (0 actions)", output)
+        run, = (self.work / "runs").iterdir()
+        summary = (run / "SUMMARY.md").read_text()
+        self.assertIn("incomplete (model unavailable) (0 actions)", summary)
+        self.assertNotIn("private", summary)
+        self.assertNotIn("screencap", (self.work / "device.log").read_text())
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
 
     def prepare_emulator(self, foreground="com.example.shop", activity="com.example.shop/.Welcome"):
         executable(self.bin / "aapt2", """#!/bin/sh
@@ -175,7 +196,7 @@ esac
         output = self.launch()
         self.assertIn("host blocking is off", output)
         self.assertIn("grace: finished", output)
-        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
         requests = [json.loads(line) for line in (self.work / "requests.jsonl").read_text().splitlines()]
         self.assertEqual([t["name"] for t in requests[0]["tools"]], ["mcp__device"])
         self.assertIn("1 actions and 7 minutes", requests[0]["input"][0]["content"][0]["text"])
@@ -191,7 +212,7 @@ esac
         for name in ("01.png", "02.xml", "actions.tsv", "findings.json"):
             self.assertTrue((folder / name).stat().st_size)
         trace = json.loads((folder / "trace.json").read_text())
-        self.assertEqual(trace["provenance"]["model"], "gpt-5.5")
+        self.assertEqual(trace["provenance"]["model"], "gpt-6.2-sol")
         self.assertEqual(trace["steps"][1]["action"]["kind"], "tapOn")
         log = (self.work / "device.log").read_text()
         self.assertIn("emulator-5578 shell input tap 800 1500", log)

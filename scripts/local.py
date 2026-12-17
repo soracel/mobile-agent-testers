@@ -5,10 +5,11 @@ import os
 from pathlib import Path
 import re
 import signal
+import subprocess
 import sys
 
 from codex_runner.briefs import check_custom
-from codex_runner.cli import VERSION, chatgpt_login, valid_model_id
+from codex_runner.cli import VERSION, chatgpt_login, model_catalog, valid_model_id
 from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
 from local_android import run_android
@@ -59,14 +60,33 @@ def select(personas, platform, raw, errors):
     return selected
 
 
-def check_codex(model, errors):
-    if not model.startswith("codex:") or not valid_model_id(model.removeprefix("codex:")):
+def check_codex(model, errors, *, running):
+    initial = len(errors)
+    selected = model.removeprefix("codex:")
+    if not model.startswith("codex:") or not valid_model_id(selected):
         errors.append("Select a model with --model codex:<model-id>.")
     for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL", "LLM_BASE_URL"):
         if os.getenv(name):
             errors.append(f"Unset {name} to use the saved ChatGPT sign-in.")
-    if not chatgpt_login("codex", tool_environment()):
+    env = tool_environment()
+    if not chatgpt_login("codex", env):
         errors.append("Install Codex CLI and use codex login to sign in with ChatGPT. API billing is disabled.")
+    if running and probe("codex", "--version") != VERSION:
+        errors.append(f"Install {VERSION} for the restricted tester.")
+    if len(errors) != initial:
+        return
+    # The restricted session uses the bundled model definition, which can
+    # outlive support for that model on the signed-in ChatGPT account.
+    for bundled in (True, False):
+        try:
+            models = model_catalog("codex", env, bundled=bundled)
+            if not any(m["slug"] == selected and "image" in m["input_modalities"] for m in models):
+                errors.append("Choose an image-capable --model listed by both codex debug models "
+                              "and codex debug models --bundled.")
+                return
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+            errors.append("Cannot read the Codex model catalog. Check codex debug models and the CLI version.")
+            return
 
 
 def block_hosts(values, errors):
@@ -138,9 +158,7 @@ def main():
                                   or args.ios_app_path is not None):
         errors.append("For run, select one --android persona and a prebuilt --apk-path without build options.")
     check_host(errors)
-    check_codex(args.model, errors)
-    if args.command == "run" and probe("codex", "--version") != VERSION:
-        errors.append(f"Install {VERSION} for the restricted tester.")
+    check_codex(args.model, errors, running=args.command == "run")
     if args.command == "run":
         try:
             tester_path(ROOT)

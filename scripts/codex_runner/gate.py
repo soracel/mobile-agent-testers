@@ -10,6 +10,8 @@ from .session import require
 
 ERROR_CODES = {
     "invalid_api_key": "auth", "authentication_error": "auth", "unauthorized": "auth",
+    "model_not_found": "model_unavailable", "model_not_supported": "model_unavailable",
+    "unsupported_model": "model_unavailable",
     "insufficient_quota": "quota", "usage_limit_reached": "quota", "billing_hard_limit_reached": "quota",
     "rate_limit_exceeded": "rate_limit", "rate_limit_error": "rate_limit",
     "timeout": "timeout", "request_timeout": "timeout",
@@ -36,6 +38,8 @@ def provider_reason(error, status=None):
         return "rate_limit"
     if re.search(r"(?:status|http|api error)[: ]+401\b|unauthorized|(?:incorrect|invalid) api key|authentication", text):
         return "auth"
+    if re.search(r"\bmodel (?:is )?(?:not supported|not available|unavailable|not found)\b", text):
+        return "model_unavailable"
     if re.search(r"timed? out|timeout", text):
         return "timeout"
     return "error"
@@ -74,7 +78,8 @@ def complete(request, headers, schema, api_key):
                 body = json.loads(response.read())
             except ValueError:
                 body = None
-            raise ProviderError(response.status, body.get("error") if isinstance(body, dict) else None)
+            error = (body.get("error") or body.get("detail")) if isinstance(body, dict) else None
+            raise ProviderError(response.status, error)
         items = []
         for line in response:
             if not line.startswith(b"data: "):

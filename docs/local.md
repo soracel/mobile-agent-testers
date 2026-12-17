@@ -1,7 +1,10 @@
 # Local runs on an Apple Silicon Mac
 
 From the testers checkout, replace `<model-id>` with an image-capable model ID
-bundled with Codex CLI and available to your ChatGPT account.
+listed by both `codex debug models` (your ChatGPT sign-in) and
+`codex debug models --bundled` (the definitions shipped with Codex CLI).
+For example, use `--model codex:gpt-6.2-sol` if both catalogs include it.
+The launcher never substitutes another model.
 
 ## Test a prebuilt Android APK
 
@@ -31,6 +34,8 @@ resolvers can bypass hosts files. Use a Google APIs or default image with
 
 Open `SUMMARY.md` in the printed `runs/local-…/` directory. A warning means
 the persona run is incomplete even if the command exits successfully.
+If you see `model unavailable`, check both catalogs and select a model your
+account can use. A rejection before the first screen leaves no screenshots.
 Look in `<persona>/results/` for `agent-output.json`, events, errors and
 `device.log`. Its `<persona>/` subdirectory contains the screenshots, screen
 trees, reports and `actions.tsv`. Complete runs with replayable actions also produce
@@ -46,8 +51,10 @@ python3 scripts/local.py check --model 'codex:<model-id>' \
 
 This command **only checks prerequisites**. It lists problems across both
 platforms and exits nonzero if any check fails. It never builds, boots devices,
-installs tools or contacts a model. A passing check confirms local configuration.
-It cannot verify model access or quota, or prove that an app will build or run.
+installs tools or starts a model session. Both `check` and `run` ask Codex CLI
+for the two model catalogs before starting a device. The CLI may refresh
+its list over the network. Catalogs can be stale, so passing this check
+cannot guarantee model access, remaining quota or a successful app launch.
 
 ## What to have installed
 

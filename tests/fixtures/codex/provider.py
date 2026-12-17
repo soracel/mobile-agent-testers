@@ -22,9 +22,10 @@ class Responses:
             print(data, file=log)
         plan = json.loads((Path.home() / "plan.json").read_text())
         index = sum(item["type"] == "function_call_output" for item in json.loads(data)["input"])
-        if index and plan["provider_error"]:
-            self.status = plan["provider_error"]["status"]
-            self.error = {"code": plan["provider_error"]["code"], "message": "private request for 401 tokens"}
+        failure = plan["provider_error"]
+        if failure and (index or failure.get("before_screen")):
+            self.status = failure["status"]
+            self.error = {"code": failure["code"], "message": failure.get("message", "private request for 401 tokens")}
             return
         if index < len(plan["calls"]):
             name, args = plan["calls"][index]
