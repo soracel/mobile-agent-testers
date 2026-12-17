@@ -8,14 +8,19 @@ class Responses:
     status = 200
 
     def __init__(self, host, **kwargs):
-        assert host == "api.openai.com"
+        self.host = host
 
     def request(self, method, path, data, headers):
-        assert headers["Authorization"] == "Bearer private-key"
-        assert path == "/v1/responses"
-        with open("requests.jsonl", "a") as log:
+        if self.host == "chatgpt.com":
+            assert headers["Authorization"] == "Bearer private-saved-login"
+            assert path == "/backend-api/codex/responses"
+        else:
+            assert self.host == "api.openai.com"
+            assert headers["Authorization"] == "Bearer private-key"
+            assert path == "/v1/responses"
+        with (Path.home() / "requests.jsonl").open("a") as log:
             print(data, file=log)
-        plan = json.loads(Path("plan.json").read_text())
+        plan = json.loads((Path.home() / "plan.json").read_text())
         index = sum(item["type"] == "function_call_output" for item in json.loads(data)["input"])
         if index and plan["provider_error"]:
             self.status = plan["provider_error"]["status"]

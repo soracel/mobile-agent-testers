@@ -40,13 +40,15 @@ def execute(args, work, env, session, server, minutes):
                 signal.alarm(minutes * 60)
                 proc.communicate(session.brief.encode())
                 server.shutdown()
-            except TimeoutError:
+            except (TimeoutError, KeyboardInterrupt, SystemExit) as error:
                 # Do not wait on the provider thread. Its listener closes on
                 # leaving the gate and a timed-out response cannot be dispatched.
                 try:
                     os.killpg(proc.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
+                if not isinstance(error, TimeoutError):
+                    raise
                 return None
             finally:
                 signal.alarm(0)
@@ -68,7 +70,7 @@ def runtime_failure(code, failure, terminal):
     return None
 
 
-def finish(session, code, failure):
+def finish(session, code, failure, *, hosted=True):
     if code is not None and not session.started and (failure or code):
         raise RestrictionError("the required MCP server and allowed tools") from failure
     status = dict(agent="codex", model=session.model, persona=session.folder.name, mission=session.mission,
@@ -96,14 +98,22 @@ def finish(session, code, failure):
             traceback.print_exc()
     output = RESULTS / "agent-output.json"
     output.write_text(json.dumps(status) + "\n")
-    agent_status.publish(session.folder.name, *agent_status.codex_status(status), runner=True)
+    agent_status.publish(session.folder.name, *agent_status.codex_status(status), runner=hosted)
 
 
-def run(settings):
+def run(settings, *, chatgpt=False):
     env = {"PATH": os.defpath, "HOME": str(Path.home())}
     cli = pinned_cli(env)
     key = os.environ.pop("OPENAI_API_KEY", "")
-    require(key.strip(), "OPENAI_API_KEY")
+    if chatgpt:
+        require(not key, "ChatGPT sign-in without an API key")
+        if "CODEX_HOME" in os.environ:
+            env["CODEX_HOME"] = os.environ["CODEX_HOME"]
+        login = subprocess.run([cli, "login", "status"], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=15)
+        require(login.returncode == 0 and login.stdout.strip() == b"Logged in using ChatGPT", "ChatGPT sign-in")
+    else:
+        require(key.strip(), "OPENAI_API_KEY")
     model = os.environ.get("MODEL", "")
     require(valid_model_id(model), "codex:<model-id>")
     selected = select_brief(Path(os.environ["BRIEF"]))
@@ -120,7 +130,8 @@ def run(settings):
     env["MOBILE_SESSION"] = secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        env["CODEX_HOME"] = str(work)
+        if not chatgpt:
+            env["CODEX_HOME"] = str(work)
         session = Exploration(model, brief, folder, work / "screen.json", limit, platform, selected.mission)
         keys = ("PATH", "HOME", "COLOR_FILTER", *PLATFORMS[platform].ENV)
         device_env = {k: os.environ[k] for k in keys if k in os.environ}
@@ -129,9 +140,9 @@ def run(settings):
                       state=str(session.state), limit=limit)
         (work / "device-input").write_text(json.dumps(device))
         with gate(session, env["MOBILE_SESSION"], key) as server:
-            args = command(cli, work, server.server_port, env, session, HERE / "device.py", chatgpt=False)
+            args = command(cli, work, server.server_port, env, session, HERE / "device.py", chatgpt=chatgpt)
             code = execute(args, work, env, session, server, minutes)
-            finish(session, code, server.failure)
+            finish(session, code, server.failure, hosted=not chatgpt)
     return 0
 
 

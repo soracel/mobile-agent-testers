@@ -1,7 +1,43 @@
-# Check a local run on an Apple Silicon Mac
+# Local runs on an Apple Silicon Mac
 
 From the testers checkout, replace `<model-id>` with an image-capable model ID
-available to your ChatGPT account.
+bundled with Codex CLI and available to your ChatGPT account.
+
+## Test a prebuilt Android APK
+
+Use a trusted, installable APK with one Android persona. For example, run
+Grace with large text and high contrast.
+
+```bash
+python3 scripts/local.py run --model 'codex:<model-id>' \
+  --android grace --apk-path "/path/to/app.apk"
+```
+
+`run` uses the saved ChatGPT sign-in and requires `codex-cli 0.177.1`.
+It checks the inputs, creates a fresh arm64 emulator with the exact profile
+and API level, applies the persona settings, installs the APK and checks
+the foreground package before starting the restricted tester. It skips builds.
+After success, failure or Ctrl-C, the launcher removes its temporary files and
+emulator. You can leave other emulators and phones connected.
+
+**Analytics blocking is off by default.** To request exact names, add
+`--block-hosts "analytics.example.com metrics.example.org"`. The launcher
+overrides those names in the emulator's hosts file and checks for IPv4 and
+IPv6 loopback addresses before launching the app. If any check fails, the
+run stops. This leaves the Mac's DNS and firewall unchanged. Subdomains
+need their own entries. Direct IP connections and apps with their own
+resolvers can bypass hosts files. Use a Google APIs or default image with
+`adb root` for blocking or language changes.
+
+Open `SUMMARY.md` in the printed `runs/local-…/` directory. A warning means
+the persona run is incomplete even if the command exits successfully.
+Look in `<persona>/results/` for `agent-output.json`, events, errors and
+`device.log`. Its `<persona>/` subdirectory contains the screenshots, screen
+trees, reports and `actions.tsv`. Replayable actions also produce
+`trace.json` and `trace.params.json`. Keep the whole directory private,
+including typed values and partial evidence after interruption.
+
+## Check prerequisites for either platform
 
 ```bash
 python3 scripts/local.py check --model 'codex:<model-id>' \
@@ -32,7 +68,7 @@ It cannot verify model access or quota, or prove that an app will build or run.
   supporting the exact model. Any installed patch within the requested iOS
   major version qualifies. Check runtimes in Xcode Settings.
 
-## Choose the run
+## Choose what to check
 
 Use comma-separated IDs from [personas.json](../personas.json), `all` for
 every persona on one platform or `none` to skip it. Omitted platforms are
@@ -56,6 +92,5 @@ Build and boot time are excluded.
 The check sends no test content. During a persona run the model receives
 screenshots, visible text, the persona, device details, brief and any bug
 report. Use test data. Local results stay in plaintext under the Git-ignored
-`runs/` directory. Keep them private. Local host blocking is off by default,
-so the app can reach analytics services. The check leaves DNS and firewall
-settings untouched.
+`runs/` directory. Local runs upload no artifacts and skip summary webhooks
+and Claude grouping. An app can still contact its own services.

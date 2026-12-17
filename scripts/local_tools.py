@@ -43,11 +43,15 @@ def require(tools, errors, hint="Install or add to PATH"):
         errors.append(f"{hint}: {', '.join(missing)}.")
 
 
+def tool_environment():
+    return {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "JAVA_HOME",
+                                       "ANDROID_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR")
+            if k in os.environ}
+
+
 def probe(*command: str, cwd: Optional[Path] = None) -> Optional[str]:
     """Run a local inventory query. Keep credentials and raw diagnostics out of other tools."""
-    env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "TMPDIR", "JAVA_HOME",
-                                      "ANDROID_HOME", "ANDROID_SDK_ROOT", "DEVELOPER_DIR")
-           if k in os.environ}
+    env = tool_environment()
     login = command == ("codex", "login", "status")
     if login and "CODEX_HOME" in os.environ:
         env["CODEX_HOME"] = os.environ["CODEX_HOME"]

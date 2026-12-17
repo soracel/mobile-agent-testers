@@ -1,30 +1,60 @@
 """Read installed device inventories without creating an emulator or simulator."""
 import json
+import re
 import shutil
 
 from local_tools import android_sdk, installed, probe, require
 
 
+def valid_android_persona(p):
+    # IDs become result paths. adb shell joins its arguments before parsing them.
+    d = p.get("device")
+    geo = p.get("geo")
+    return (isinstance(d, dict) and re.fullmatch(r"[a-zA-Z0-9_-]+", p["id"])
+            and isinstance(d.get("name"), str) and isinstance(d.get("profile"), str)
+            and re.fullmatch(r"[A-Za-z0-9_ .-]+", d["profile"])
+            and type(d.get("android_api")) is int and d["android_api"] > 0
+            and isinstance(p.get("locale"), str) and re.fullmatch(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]+)*", p["locale"])
+            and isinstance(geo, list) and len(geo) == 2
+            and all(type(n) in (float, int) and abs(n) <= bound for n, bound in zip(geo, (90, 180)))
+            and type(d.get("font_scale")) in (float, int) and 0 < d["font_scale"] < float("inf")
+            and d.get("theme") in ("light", "dark") and isinstance(d.get("increase_contrast", False), bool)
+            and d.get("network") in (None, "", "slow", "flaky")
+            and d.get("color_filter") in (None, "", "deuteranopia", "protanopia", "tritanopia"))
+
+
 def android_devices(personas, errors):
     sdk = android_sdk()
+    tools = {}
     for tool, pattern in (("adb", "platform-tools/adb"), ("emulator", "emulator/emulator"),
-                          ("aapt2", "build-tools/*/aapt2")):
-        if not shutil.which(tool) and not any(shutil.which(str(path)) for path in sdk.glob(pattern)):
+                          ("aapt2", "build-tools/*/aapt2"), ("avdmanager", "cmdline-tools/latest/bin/avdmanager")):
+        candidates = sorted(sdk.glob(pattern), reverse=True)
+        path = next((str(p) for p in candidates if shutil.which(str(p))), None) or shutil.which(tool)
+        if not path:
             errors.append(f"Install {tool} via Android SDK Manager and check ANDROID_HOME.")
-    avd = sdk / "cmdline-tools/latest/bin/avdmanager"
-    inventory = probe(str(avd) if avd.is_file() else "avdmanager", "list", "device", "-c")
+        else:
+            tools[tool] = path
+    inventory = probe(tools.get("avdmanager", "avdmanager"), "list", "device", "-c")
     if inventory is None:
         errors.append("Cannot run avdmanager list device -c. Check SDK Command-line Tools, Java and ANDROID_HOME.")
+    packages = {}
     for p in personas:
+        if not valid_android_persona(p):
+            errors.append("Check the selected Android persona's ID, device, locale and location in personas.json.")
+            continue
         pid, device = p["id"], p["device"]
         profile, api = device["profile"], device["android_api"]
         if inventory is not None and profile not in inventory.splitlines():
             errors.append(f"{pid}: missing profile {profile}. Check avdmanager list device -c.")
         images = sdk / f"system-images/android-{api}"
-        if not any(installed(images / tag / "arm64-v8a/system.img")
-                   for tag in ("google_apis", "default", "google_apis_playstore")):
+        for tag in ("google_apis", "default", "google_apis_playstore"):
+            if installed(images / tag / "arm64-v8a/system.img"):
+                packages[pid] = f"system-images;android-{api};{tag};arm64-v8a"
+                break
+        else:
             errors.append(f"{pid}: install system-images;android-{api};google_apis;arm64-v8a in SDK Manager.")
         print(f"  {pid}: {profile}, Android API {api}")
+    return tools, packages
 
 
 def ios_devices(personas, errors):

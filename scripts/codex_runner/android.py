@@ -5,7 +5,7 @@ import sys
 from .reports import record
 
 LABEL = "Android"
-ENV = ("ANDROID_SERIAL", "ECR_REAL_ADB", "ECR_ACTION_LOG")
+ENV = ("ANDROID_SERIAL", "ECR_REAL_ADB", "ECR_ACTION_LOG", "ECR_AVD_NAME")
 UNIT = "real pixels"
 COORDINATES = f"{UNIT}. Image half size. Double image coordinates only."
 GUIDANCE = "Element centres are real pixels. Double coordinates read from the half-size PNG."
