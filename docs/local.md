@@ -64,7 +64,8 @@ python3 scripts/local.py run --model 'codex:<model-id>' \
   --android grace --apk-path "/path/to/app.apk"
 ```
 
-The launcher checks the inputs, creates a fresh arm64 emulator with the exact profile
+The launcher checks the package and minimum SDK against the oldest selected
+Android API level. It creates a fresh arm64 emulator with the exact profile
 and API level, applies the persona settings, installs the APK and checks
 the foreground package before starting the restricted tester.
 After success, failure or Ctrl-C, the launcher removes its temporary files and

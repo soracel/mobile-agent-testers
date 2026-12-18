@@ -51,6 +51,20 @@ esac
 """.replace("ASSIGNED_UDID", UDID)
 
 
+def simulator_tools(folder):
+    for name in ("xcrun", "axe"):
+        executable(folder / name, DEVICE)
+
+
+def simulator_bundle(app):
+    app.mkdir()
+    executable(app / "Shop", "prebuilt simulator executable")
+    info = dict(CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
+                CFBundleSupportedPlatforms=["iPhoneSimulator"])
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
+    return info
+
+
 class LocalIOS(LocalRun):
     platform = "ios"
     persona = "sven"
@@ -66,16 +80,12 @@ class LocalIOS(LocalRun):
         self.screens(2, (750, 1334), (375, 667))
         self.env.update(UDID="unrelated")
         self.app = self.work / "private Shop.app"
-        self.app.mkdir()
-        self.info = dict(CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
-                         CFBundleSupportedPlatforms=["iPhoneSimulator"])
-        executable(self.app / "Shop", "prebuilt simulator executable")
+        self.info = simulator_bundle(self.app)
         for name in ("pod", "xcodebuild", "sudo", "pfctl", "defaults", "dscacheutil"):
             executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
         self.runtimes = [runtime("18.4.1", MODEL), runtime("26.0", MODEL),
                          runtime("18.5", MODEL) | {"supportedArchitectures": ["x86_64"]}]
-        for name in ("xcrun", "axe"):
-            executable(self.bin / name, DEVICE)
+        simulator_tools(self.bin)
         self.command = [sys.executable, "scripts/local.py", "run", "--ios", self.persona,
                         "--model", "codex:gpt-6.2-sol", "--ios-app-path", self.app.name]
 
@@ -112,6 +122,11 @@ class LocalIOS(LocalRun):
     def test_invalid_bundle_identifier_stops_before_provisioning(self):
         self.info["CFBundleIdentifier"] = "-private"
         self.assertIn("arm64 iOS Simulator .app", self.launch(status=1))
+        self.assertFalse((self.work / "runs").exists())
+
+    def test_cyclic_bundle_link_is_rejected_without_printing_its_path(self):
+        (self.app / "private-cycle").symlink_to("private-cycle")
+        self.assertIn("link", self.launch(status=1))
         self.assertFalse((self.work / "runs").exists())
 
     def test_prebuilt_app_runs_with_saved_chatgpt_login_and_private_point_sized_evidence(self):

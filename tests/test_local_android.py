@@ -32,7 +32,7 @@ echo "$*" >> "$HOME/unexpected"
 exit 1
 """)
         self.command = [sys.executable, "scripts/local.py", "run", "--android", self.persona,
-                        "--model", "codex:gpt-6.2-sol", "--apk-path", self.apk.name]
+                        "--model", "codex:gpt-6.2-sol"]
 
     def package(self, abi):
         with zipfile.ZipFile(self.apk, "w") as archive:
@@ -41,8 +41,9 @@ exit 1
 
     def prepare_emulator(self, foreground="com.example.shop", activity="com.example.shop/.Welcome"):
         executable(self.bin / "aapt2", """#!/bin/sh
-test "$1 $2" = "dump packagename" && test -s "$3" || exit 1
-echo com.example.shop
+test "$1 $2" = "dump badging" && test -s "$3" || exit 1
+echo "package: name='com.example.shop' versionName='1.0'
+minSdkVersion:'30'"
 """)
         executable(self.bin / "avdmanager", """#!/bin/sh
 if [ "$*" = 'list device -c' ]; then echo pixel_7; echo pixel_4; exit; fi
@@ -127,6 +128,10 @@ esac
 
 
 class LocalAndroid(AndroidFixture):
+    def setUp(self):
+        super().setUp()
+        self.command.extend(["--apk-path", self.apk.name])
+
     def test_wrong_abi_stops_before_creating_an_emulator(self):
         self.package("x86_64")
         output = self.launch(status=1)
@@ -178,7 +183,7 @@ exec device-adb "$@"
         self.assertFalse((self.work / "create").exists())
         self.assertFalse((self.work / "sessions").exists())
 
-    def test_incomplete_first_persona_does_not_hide_the_next_result(self):
+    def test_incomplete_first_persona_run_does_not_hide_the_next_result(self):
         self.prepare_emulator()
         (self.work / "screen-1.png").write_bytes(b"broken capture")
         output = self.launch("--android", "malik")

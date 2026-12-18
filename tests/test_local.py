@@ -198,6 +198,7 @@ class LocalCheck(unittest.TestCase):
         self.assertIn("--ios-app-path", output)
         with zipfile.ZipFile(apk, "w") as archive:
             archive.writestr("AndroidManifest.xml", b"manifest")
+        self.tool("aapt2", f"dump badging {apk}", "package: name='test.app'\nminSdkVersion:'30'")
         (app / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "test.app",
                                                        "CFBundleSupportedPlatforms": ["iPhoneSimulator"],
                                                        "CFBundleExecutable": "Demo"}))

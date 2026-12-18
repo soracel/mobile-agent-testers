@@ -16,7 +16,7 @@ from codex_runner.limits import budgets
 from codex_runner.session import RestrictionError
 from local_android import run_android, tester_path
 from local_build import check_builds, prepare_apps
-from local_devices import android_devices, ios_devices
+from local_devices import DeviceSelection
 from local_ios import run_ios
 from local_mission import SetupError, run_persona, summarize
 from local_tools import INTERRUPTS, check_host, defer_interrupts, probe, read_text, temporary_workspace, tool_environment
@@ -132,7 +132,7 @@ def interrupted(signum, frame):
     raise SystemExit(128 + signum)
 
 
-def run_local(args, inputs, android, ios, tools, packages, targets):
+def run_local(args, inputs, devices: DeviceSelection):
     runs = ROOT / "runs"
     runs.mkdir(exist_ok=True)
     run = Path(tempfile.mkdtemp(prefix="local-", dir=runs))
@@ -140,13 +140,14 @@ def run_local(args, inputs, android, ios, tools, packages, targets):
     with (run / "local.log").open("wb", buffering=0) as log:
         try:
             with temporary_workspace() as work:
-                apps = prepare_apps(args.app_dir, inputs, work, run, tools, targets)
+                apps = prepare_apps(args.app_dir, inputs, work, run, devices)
                 try:
-                    for persona in android:
+                    for persona in devices.android:
                         run_persona(ROOT, run, args, persona, run_android, app=apps["android"],
-                                    tools=tools, package=packages[persona["id"]])
-                    for persona in ios:
-                        run_persona(ROOT, run, args, persona, run_ios, app=apps["ios"], target=targets[persona["id"]])
+                                    tools=devices.tools, package=devices.packages[persona["id"]])
+                    for persona in devices.ios:
+                        run_persona(ROOT, run, args, persona, run_ios, app=apps["ios"],
+                                    target=devices.targets[persona["id"]])
                 finally:
                     with defer_interrupts():
                         summarize(ROOT, run, log)
@@ -196,9 +197,8 @@ def main():
             errors.append(str(path_error))
     actions, minutes = budgets(errors)
     args.brief = check_brief(args.brief, args.bug_report, errors)
-    tools, packages = android_devices(android, errors) if android else ({}, {})
-    targets = ios_devices(ios, errors) if ios else {}
-    inputs = check_builds(args, android, ios, errors, ios_targets=targets)
+    devices = DeviceSelection.check(android, ios, errors)
+    inputs = check_builds(args, devices, errors)
 
     if errors:
         sys.stdout.flush()
@@ -211,7 +211,7 @@ def main():
         os.umask(0o077)
         for sig in INTERRUPTS:
             signal.signal(sig, interrupted)
-        return run_local(args, inputs, android, ios, tools, packages, targets)
+        return run_local(args, inputs, devices)
     return 0
 
 

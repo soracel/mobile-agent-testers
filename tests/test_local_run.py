@@ -1,7 +1,6 @@
 """Offline local runs from a trusted project through both device tools and the summary."""
 import json
 from pathlib import Path
-import plistlib
 import shutil
 import sys
 import time
@@ -10,21 +9,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_mobile import executable  # noqa: E402
 from test_local import runtime  # noqa: E402
 from test_local_android import AndroidFixture  # noqa: E402
-from test_local_ios import DEVICE, MODEL, UDID  # noqa: E402
+from test_local_ios import DEVICE, MODEL, UDID, simulator_bundle, simulator_tools  # noqa: E402
 
 
 class LocalBuilds(AndroidFixture):
     def setUp(self):
         super().setUp()
         self.prepare_emulator()
-        for name in ("xcrun", "axe"):
-            executable(self.bin / name, DEVICE)
+        simulator_tools(self.bin)
         (self.work / "runtimes").write_text(json.dumps({"runtimes": [runtime("18.4.1", MODEL)]}))
         self.project = self.work / "private project"
         self.project.mkdir()
         (self.project / "source").write_text("uncommitted")
         shutil.copyfile(self.apk, self.project / "fixture.apk")
-        self.command = self.command[:-2] + ["--app-dir", self.project.name]
+        self.command.extend(["--app-dir", self.project.name])
 
     def test_a_failed_build_keeps_private_diagnostics_and_never_uses_its_output(self):
         output = self.launch("--android-build",
@@ -62,6 +60,23 @@ class LocalBuilds(AndroidFixture):
         self.assertEqual(old.read_bytes(), self.apk.read_bytes())
         self.assertFalse((self.work / "create").exists())
 
+    def test_apk_minimum_sdk_must_support_the_oldest_selected_device_before_building_ios(self):
+        image = self.work / "sdk/system-images/android-30/google_apis/arm64-v8a/system.img"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"system")
+        for field in ("minSdkVersion", "sdkVersion"):
+            with self.subTest(field=field):
+                executable(self.bin / "aapt2", f"""#!/bin/sh
+echo "package: name='com.example.shop' versionName='1.0'
+{field}:'33'"
+""")
+                output = self.launch("--apk-path", self.apk.name, "--android", "kenji", "--ios", "clara",
+                                     "--ios-build", 'touch "$HOME/started"', "--ios-app-path", "Shop.app", status=1)
+                self.assertIn("--apk-path", output)
+                self.assertIn("API 30", output)
+                self.assertFalse((self.work / "started").exists())
+                self.assertFalse((self.work / "create").exists())
+
     def test_snapshot_links_cannot_redirect_dependency_changes_to_the_checkout(self):
         source = self.project / "source"
         (self.project / "linked").symlink_to(source)
@@ -69,6 +84,15 @@ class LocalBuilds(AndroidFixture):
                              "--apk-path", "demo.apk", status=1)
         self.assertEqual(source.read_text(), "uncommitted")
         self.assertIn("link", output)
+
+    def test_relative_link_cannot_cross_between_platform_copies(self):
+        project = self.project.rename(self.work / "android")
+        (project / "linked").symlink_to("../android/source")
+        output = self.launch("--app-dir", project, "--android-build", 'touch "$HOME/started"; cp fixture.apk new.apk',
+                             "--apk-path", "new.apk", "--ios", "clara",
+                             "--ios-build", "cat linked; exit 1", "--ios-app-path", "Demo.app", status=1)
+        self.assertIn("link", output)
+        self.assertFalse((self.work / "started").exists())
 
     def test_interrupted_custom_build_stops_its_children_and_removes_only_its_copy(self):
         command = """
@@ -84,17 +108,9 @@ wait
         self.assertEqual((self.project / "source").read_text(), "uncommitted")
         self.assertFalse((self.work / "create").exists())
 
-    def simulator_app(self):
-        app = self.project / "Fixture.app"
-        app.mkdir()
-        executable(app / "Shop", "simulator executable")
-        (app / "Info.plist").write_bytes(plistlib.dumps(dict(
-            CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
-            CFBundleSupportedPlatforms=["iPhoneSimulator"])))
-        return app
-
     def test_interrupted_second_device_keeps_a_summary_and_the_first_personas_evidence(self):
-        app = self.simulator_app()
+        app = self.project / "Fixture.app"
+        simulator_bundle(app)
         executable(self.bin / "xcrun", DEVICE.replace('echo "$3" > "$HOME/name"',
                                                      'echo "$3" > "$HOME/name"; kill -INT "$PPID"'))
         output = self.launch("--android-build", "cp fixture.apk new.apk", "--apk-path", "new.apk",
@@ -112,7 +128,7 @@ wait
     def test_mixed_builds_share_uncommitted_source_and_keep_changes_in_separate_copies(self):
         for platform in ("android", "ios"):
             self.screens(2, (750, 1334), (375, 667), platform=platform)
-        self.simulator_app()
+        simulator_bundle(self.project / "Fixture.app")
         executable(self.project / "build", """#!/bin/bash
 set -eu
 test -z "${ANTHROPIC_API_KEY-}${CODEX_HOME-}${UDID-}${ANDROID_SERIAL-}"
