@@ -36,7 +36,7 @@ class Simulator:
         self.log = log
         self.env = tool_environment()
 
-    def simctl(self, *args, timeout=30):
+    def simctl(self, *args, timeout: float = 30):
         result = subprocess.run(["xcrun", "simctl", *args], env=self.env, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=self.log, timeout=timeout, check=True)
         return result.stdout.decode().strip()
@@ -91,12 +91,21 @@ class Simulator:
                     self.simctl("delete", self.udid, timeout=60)
 
     def boot(self):
-        self.simctl("boot", self.udid, "--arch=arm64")
+        # On a cold Simulator, even the initial boot request can take minutes.
+        # Share one startup budget with the subsequent readiness check.
+        timeout = 5 * 60
+        deadline = time.monotonic() + timeout
         try:
-            self.simctl("bootstatus", self.udid, timeout=300)
+            self.simctl("boot", self.udid, "--arch=arm64", timeout=timeout)
+            self.simctl("bootstatus", self.udid, timeout=max(0, deadline - time.monotonic()))
+        except subprocess.CalledProcessError as error:
+            raise SetupError(f"simctl {error.cmd[2]} failed (exit {error.returncode}). "
+                             "Check the startup error in device.log and try the selected runtime in Xcode.") from error
         except subprocess.TimeoutExpired as error:
-            self.log.write(error.output or b"")
-            raise SetupError("Timed out waiting for the Simulator to boot. Check the saved device.log.") from error
+            self.log.write(f"simctl {error.cmd[2]} timed out during Simulator startup.\n".encode())
+            if error.output:
+                self.log.write(error.output + b"\n")
+            raise SetupError("Simulator startup timed out after 5 minutes. Check the saved device.log.") from error
 
     def configure(self, persona):
         # Seed this device before first boot. Spawning defaults repeatedly

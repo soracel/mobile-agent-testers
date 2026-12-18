@@ -93,12 +93,18 @@ python3 scripts/local.py run --model 'codex:<model-id>' \
 The launcher checks the bundle, its arm64 executable and their minimum
 iOS versions against the selected runtime. It copies the app into a
 temporary directory and creates a fresh arm64 Simulator with the exact model
-and iOS major version. It sets the language, keyboard, location and display
-preferences on that Simulator. After launch, the launcher waits up to 90 seconds
-for AXe to identify the app's process in the foreground. The tester's time
-budget starts only after this check passes.
+and iOS major version. The launcher allows up to five minutes for the
+Simulator to start and report that it is ready. It sets the language,
+keyboard, location and display preferences on that Simulator. After launch,
+the launcher waits up to 90 seconds for AXe to identify the app's process
+in the foreground. The tester's time budget starts only after this check passes.
 The launcher removes its Simulator and temporary copy after success, failure
 or Ctrl-C. You can leave other Simulators running.
+
+If `simctl boot` fails, check the first error in `device.log`. A later
+message saying the device is already shut down can come from cleanup.
+Try starting the same model and runtime in Xcode. Once it starts, retry
+just the iOS personas with `--ios` and `--ios-app-path`.
 
 **Analytics blocking is off by default.** The Simulator shares the Mac's
 resolver. Use `--block-hosts "analytics.example.com metrics.example.org"`

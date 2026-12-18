@@ -176,6 +176,60 @@ class LocalIOS(LocalRun):
         self.assertFalse(list(run.rglob("*.ips")))
         self.assertNotIn("unrelated-mac-app", str(requests))
 
+    def simulate_boot(self, seconds, readiness=0):
+        # Advance only the launcher's clock while simctl is busy.
+        with (self.work / "sitecustomize.py").open("a") as hooks:
+            hooks.write(f"""
+import subprocess, time
+run_command = subprocess.run
+clock = time.monotonic
+elapsed = 0
+def slow_boot(command, *args, **kwargs):
+    global elapsed
+    if command[:2] == ["xcrun", "simctl"]:
+        duration = {{"boot": {seconds}, "bootstatus": {readiness}}}.get(command[2], 0)
+        timeout = kwargs.get("timeout")
+        if timeout is not None and timeout < duration:
+            raise subprocess.TimeoutExpired(command, timeout, output=b"private boot diagnostic")
+        elapsed += duration
+    return run_command(command, *args, **kwargs)
+time.monotonic = lambda: clock() + elapsed
+subprocess.run = slow_boot
+""")
+
+    def test_cold_simulator_boot_can_take_longer_than_thirty_seconds(self):
+        self.simulate_boot(45)
+        self.assertIn("sven: finished", self.launch())
+        self.assertIn(f"xcrun simctl bootstatus {UDID}", self.commands)
+
+    def test_simulator_boot_timeout_keeps_diagnostics_and_deletes_the_device(self):
+        self.simulate_boot(310)
+        self.assertIn("Simulator startup timed out", self.launch(status=1))
+        self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+        self.assertFalse((self.work / "sessions").exists())
+        run, = (self.work / "runs").iterdir()
+        log = (run / "sven/results/device.log").read_text()
+        self.assertIn("simctl boot timed out", log)
+        self.assertIn("private boot diagnostic", log)
+        self.assertIn("sven: incomplete", (run / "SUMMARY.md").read_text())
+
+    def test_simulator_boot_and_readiness_share_one_startup_budget(self):
+        self.simulate_boot(45, readiness=270)
+        self.assertIn("Simulator startup timed out", self.launch(status=1))
+        self.assertFalse((self.work / "installed").exists())
+
+    def test_simulator_boot_error_is_reported_even_when_already_shut_down(self):
+        executable(self.bin / "xcrun", DEVICE.replace('case "$*" in', f'''case "$*" in
+  "simctl boot {UDID} "*) echo "launchd failed to respond" >&2; exit 60 ;;
+  "simctl shutdown {UDID}") echo "Already shut down" >&2; exit 149 ;;'''))
+        output = self.launch(status=1)
+        self.assertIn("simctl boot failed (exit 60)", output)
+        self.assertNotIn("launchd", output)
+        self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+        self.assertFalse((self.work / "sessions").exists())
+        run, = (self.work / "runs").iterdir()
+        self.assertIn("launchd failed to respond", (run / "sven/results/device.log").read_text())
+
     def slow_foreground_checks(self):
         # Charge each AXe probe 15 seconds on the launcher's clock only.
         with (self.work / "sitecustomize.py").open("a") as hooks:
