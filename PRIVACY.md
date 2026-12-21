@@ -20,6 +20,10 @@ encryption protects saved results after the model has seen the screen.
 - A [local Android or iOS run](docs/local.md) sends test content to OpenAI using
   your saved ChatGPT sign-in. It refuses API credentials. Results stay in
   plaintext under `runs/` with no artifact upload or summary webhook.
+  Keep the combined summary, build logs and per-persona evidence private.
+  Custom builds run as your Mac user in temporary project copies that
+  include uncommitted files. Only run trusted commands. They can access
+  files outside the copy and contact their own services.
   Analytics blocking is off by default. Android applies `--block-hosts` inside
   the disposable emulator. iOS verifies existing blocks through the Mac's
   resolver before launch. The launcher leaves the Mac's DNS and firewall

@@ -87,6 +87,29 @@ class SimulatorTarget:
         return ".".join(map(str, self.version))
 
 
+@dataclass(frozen=True)
+class DeviceSelection:
+    android: list[dict]
+    ios: list[dict]
+    tools: dict[str, str]
+    packages: dict[str, str]
+    targets: dict[str, SimulatorTarget]
+
+    @property
+    def oldest_api(self):
+        return min((p["device"]["android_api"] for p in self.android if p["id"] in self.packages), default=None)
+
+    @property
+    def oldest_ios(self):
+        return min((t.version for t in self.targets.values()), default=None)
+
+    @classmethod
+    def check(cls, android, ios, errors):
+        tools, packages = android_devices(android, errors) if android else ({}, {})
+        targets = ios_devices(ios, errors) if ios else {}
+        return cls(android, ios, tools, packages, targets)
+
+
 def ios_devices(personas, errors):
     require(["axe"], errors, "Install AXe for Simulator gestures and add to PATH")
     inventory = probe("xcrun", "simctl", "list", "-j", "runtimes")

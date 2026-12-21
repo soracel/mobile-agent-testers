@@ -61,6 +61,10 @@ class IOSExploration(codex_mobile.Exploration):
         self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-5.5"])
         first, second = self.requests()
         self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
+        remaining = {t["name"]: t["parameters"]["properties"] for t in second["tools"][0]["tools"]}
+        self.assertNotIn("screen", remaining)
+        self.assertEqual(remaining["tap"]["x"]["maximum"], 374)
+        self.assertEqual(remaining["tap"]["y"]["maximum"], 666)
         prompt = first["input"][0]["content"][0]["text"]
         for part in ("iOS", "sven", "Retired engineer", "every button", "com.example.shop", "iOS 18.4",
                      "accessibility-extra-extra-extra-large", "theme dark", "language sv-SE", "increase contrast",
@@ -114,9 +118,23 @@ class IOSExploration(codex_mobile.Exploration):
         self.tree(2, [])
         self.calls += [("tap", dict(x=250, y=520)), ("enter", {})]
         self.explore()
-        self.assert_incomplete()
+        self.assertEqual(self.assert_incomplete()["actions"], 1)
+        self.assertIn("device observation lost", self.collected_status())
         self.assertIn(f"axe tap -x 250 -y 520 --udid {UDID}", self.commands)
         self.assertFalse(any("axe key" in line for line in self.commands))
+
+    def test_slow_app_status_check_does_not_lose_a_verified_capture_after_a_tap(self):
+        executable(self.bin / "xcrun", DEVICE.replace('echo "UIKitApplication:com.example.shop[123]"', '''
+    if [ "$(cat "$HOME/count")" = 2 ]; then /bin/sleep 6; fi
+    echo "UIKitApplication:com.example.shop[123]"'''))
+        self.calls.append(("tap", dict(x=250, y=520)))
+        self.explore()
+        self.assertIn("finished", self.collected_status())
+        text, image = self.requests()[-1]["input"][-1]["output"]
+        self.assertIn("app status unavailable", text["text"])
+        self.assertIn("02.png", text["text"])
+        self.assertEqual(base64.b64decode(image["image_url"].split(",")[1]), (self.folder / "02.png").read_bytes())
+        self.assertEqual(sum(line.startswith("axe tap ") for line in self.commands), 1)
 
     def test_a_resampled_png_still_uses_the_full_accessibility_frame_in_points(self):
         # Both pixel dimensions are independently rounded at 1.5x.

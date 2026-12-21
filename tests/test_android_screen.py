@@ -1,4 +1,5 @@
 """scripts/android/screen.py: element parsing, off-screen/zero-size filtering, and label cleanup."""
+import importlib.machinery
 import importlib.util
 import os
 import subprocess
@@ -11,14 +12,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 spec = importlib.util.spec_from_file_location("android_screen", ROOT / "scripts" / "android" / "screen.py")
+assert spec is not None and isinstance(spec.loader, importlib.machinery.SourceFileLoader)
 android_screen = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(android_screen)
 
-try:
-    from PIL import Image
-    HAS_PIL = True
-except ImportError:
-    HAS_PIL = False
+HAS_PIL = importlib.util.find_spec("PIL") is not None
 
 SAMPLE_XML = """<hierarchy rotation="0">
   <node class="android.widget.Button" clickable="true" text="Hidden Left Card" bounds="[-900,400][-100,600]" />
@@ -28,6 +26,8 @@ SAMPLE_XML = """<hierarchy rotation="0">
   <node class="android.widget.Button" clickable="true" content-desc="Send&#10;Tab 2 of 3" bounds="[360,2100][720,2300]" />
   <node class="android.widget.Button" clickable="true" text="Below Fold" bounds="[100,2600][980,2800]" />
   <node class="android.widget.Button" clickable="true" text="Off Right" bounds="[1200,400][1800,600]" />
+  <node class="android.widget.Button" clickable="true" text="Right Edge" bounds="[1070,400][1090,600]" />
+  <node class="android.widget.Button" clickable="true" text="Bottom Edge" bounds="[0,2390][100,2410]" />
   <node class="android.widget.Button" clickable="true" text="Above Top" bounds="[100,-500][500,-100]" />
   <node class="android.widget.EditText" clickable="true" text="" bounds="[80,1000][1000,1120]" />
   <node class="android.widget.TextView" clickable="false" text="  Welcome&#13;&#10;  back  " bounds="[80,120][500,200]" />
@@ -86,6 +86,8 @@ class AndroidScreenElements(unittest.TestCase):
 
     @unittest.skipUnless(HAS_PIL, "Pillow is not installed")
     def test_cli_with_stub_adb(self):
+        from PIL import Image
+
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             bin_dir = tmp / "bin"
@@ -160,6 +162,8 @@ class AndroidScreenElements(unittest.TestCase):
 
     @unittest.skipUnless(HAS_PIL, "Pillow is not installed")
     def test_cli_refuses_doctype_xml_from_adb(self):
+        from PIL import Image
+
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             bin_dir = tmp / "bin"

@@ -1,13 +1,33 @@
-"""Check project and artifact inputs without running project code."""
+"""Check local inputs, then prepare one app per platform for a local run."""
+from dataclasses import dataclass
 import os
 from pathlib import Path
 import plistlib
 import re
+import shutil
+import signal
+import subprocess
+from typing import Optional
 import zipfile
 
-from local_tools import android_sdk, installed, probe, read_text, require
+from local_devices import DeviceSelection
+from local_mission import SetupError
+from local_tools import android_sdk, installed, probe, read_text, require, tool_environment
 
 DETECT = Path(__file__).resolve().parent / "build/detect.sh"
+
+
+@dataclass(frozen=True)
+class AppInput:
+    platform: str
+    path: Path
+    command: Optional[str]
+
+
+@dataclass(frozen=True)
+class PreparedApp:
+    path: Path
+    identifier: str
 
 
 def valid_apk(path):
@@ -57,15 +77,20 @@ def simulator_bundle_id(path, version):
     return bundle
 
 
-def check_builds(args, android, ios, errors, *, ios_targets):
+def check_builds(args, devices: DeviceSelection, errors):
     needs_project = False
     automatic = []
+    inputs = []
     for selected, platform, command, path, flag, suffix in (
-        (android, "android", args.android_build, args.apk_path, "--apk-path", ".apk"),
-        (ios, "ios", args.ios_build, args.ios_app_path, "--ios-app-path", ".app"),
+        (devices.android, "android", args.android_build, args.apk_path, "--apk-path", ".apk"),
+        (devices.ios, "ios", args.ios_build, args.ios_app_path, "--ios-app-path", ".app"),
     ):
         if not selected:
+            if args.command == "run" and (command is not None or path):
+                errors.append(f"Select --{platform} personas or omit the {platform} build and artifact options.")
             continue
+        if path:
+            inputs.append(AppInput(platform, path, command))
         if command is not None:
             needs_project = True
             if not command.strip():
@@ -73,16 +98,18 @@ def check_builds(args, android, ios, errors, *, ios_targets):
             if not path or path.is_absolute() or ".." in path.parts or path.suffix != suffix:
                 errors.append(f"With --{platform}-build, set {flag} to a project-relative {suffix} output.")
         elif path is None:
-            needs_project = True
-            automatic.append(platform)
-        elif platform == "android":
-            if not valid_apk(path):
-                errors.append(f"Supply a readable prebuilt arm64-compatible Android APK with {flag}.")
+            if args.command == "run":
+                errors.append(f"Supply {flag} for a prebuilt app or pair it with --{platform}-build.")
+            else:
+                needs_project = True
+                automatic.append(platform)
         else:
-            oldest = min((target.version for target in ios_targets.values()), default=None)
-            if not simulator_bundle_id(path, oldest):
-                errors.append("Supply a readable prebuilt arm64 iOS Simulator .app compatible with "
-                              f"the selected iOS versions using {flag}.")
+            try:
+                verify_app(platform, path, devices)
+            except SetupError as error:
+                errors.append(str(error))
+    if any(app.command for app in inputs):
+        require(["bash"], errors, "Add Bash to PATH for custom builds")
     if "android" in automatic:
         require(["java", "javac"], errors, "Install a JDK and add these tools to PATH")
         if not any(installed(p) for p in android_sdk().glob("platforms/android-*/android.jar")):
@@ -93,6 +120,109 @@ def check_builds(args, android, ios, errors, *, ios_targets):
         errors.append("Set --app-dir to a readable project directory.")
     elif automatic:
         check_automatic(args.app_dir, automatic, errors)
+    return inputs
+
+
+def verify_app(platform, path, devices: DeviceSelection):
+    if platform == "android":
+        info = ""
+        if valid_apk(path) and "aapt2" in devices.tools:
+            info = probe(devices.tools["aapt2"], "dump", "badging", str(path.absolute())) or ""
+        package = re.search(r"^package: name='([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)'", info, re.M)
+        if not package:
+            raise SetupError("Supply a readable arm64-compatible Android APK with a valid package using --apk-path.")
+        # Older Android Build Tools label the minimum simply sdkVersion.
+        minimum = re.search(r"^(?:minSdkVersion|sdkVersion):'([^']*)'", info, re.M)
+        api = devices.oldest_api
+        if minimum and api and (not re.fullmatch(r"[0-9]{1,5}", minimum[1]) or int(minimum[1]) > api):
+            raise SetupError(f"Supply an APK compatible with Android API {api} using --apk-path.")
+        identifier = package[1]
+    else:
+        identifier = simulator_bundle_id(path, devices.oldest_ios)
+        if not identifier:
+            raise SetupError("Supply a readable arm64 iOS Simulator .app compatible with the selected runtimes "
+                             "using --ios-app-path.")
+        check_links(path, strict=True)
+    return PreparedApp(path, identifier)
+
+
+def check_links(folder, *, strict=False):
+    # Preserve internal relative links (for example, framework bundles), but
+    # never let a snapshot point back into the checkout or another platform.
+    try:
+        root = folder.resolve()
+        for current, dirs, files in os.walk(root):
+            for name in dirs + files:
+                path = Path(current) / name
+                if path.is_symlink() and not path.resolve(strict=strict).is_relative_to(root):
+                    raise SetupError("Use relative links that stay inside the project or app bundle.")
+    except (OSError, RuntimeError) as error:
+        raise SetupError("Check for broken or cyclic links in the project or app bundle.") from error
+
+
+def snapshot(project, destination, runs):
+    # TMPDIR can itself be under --app-dir. Do not copy this run into itself,
+    # other private results, or Git metadata pointing to a live worktree.
+    excluded = {runs.resolve(), destination.parent.resolve()}
+
+    def ignore(directory, names):
+        return [name for name in names if name == ".git" or Path(directory) / name in excluded]
+
+    shutil.copytree(project.resolve(), destination, symlinks=True, ignore=ignore)
+    check_links(destination)
+
+
+def custom_build(app, folder, run):
+    output = folder / app.path
+    # A successful command must not silently select an old build copied
+    # from the checkout. Only clear the declared output in this copy.
+    if output.is_symlink() or output.is_file():
+        output.unlink()
+    elif output.is_dir():
+        shutil.rmtree(output)
+    name = f"build-{app.platform}.log"
+    with (run / name).open("wb") as log:
+        with subprocess.Popen(["bash", "-c", app.command], cwd=folder, env=tool_environment(),
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                              start_new_session=True) as process:
+            try:
+                if process.wait():
+                    raise SetupError(f"{app.platform} build failed. Check the saved {name}.")
+            finally:
+                # A shell can leave children writing to the copy after it exits.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+    if not output.resolve().is_relative_to(folder.resolve()):
+        raise SetupError("Choose a build output inside the temporary project.")
+    return output
+
+
+def prepare_apps(project, inputs, work, run, devices):
+    apps = {}
+    builds = []
+    for app in inputs:
+        if app.command:
+            builds.append(app)
+        else:
+            if app.platform == "android":
+                path = shutil.copyfile(app.path, work / "app.apk")
+            else:
+                path = shutil.copytree(app.path, work / "Test.app", symlinks=True)
+            apps[app.platform] = verify_app(app.platform, path, devices)
+
+    # The first platform's copy is also the snapshot. Finish copying it for
+    # the other platform before either command can change any project files.
+    if builds:
+        source = work / builds[0].platform
+        snapshot(project, source, run.parent)
+        for app in builds[1:]:
+            snapshot(source, work / app.platform, run.parent)
+    for app in builds:
+        output = custom_build(app, work / app.platform, run)
+        apps[app.platform] = verify_app(app.platform, output, devices)
+    return apps
 
 
 def check_automatic(project, platforms, errors):

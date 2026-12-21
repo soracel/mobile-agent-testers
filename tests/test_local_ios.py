@@ -51,6 +51,20 @@ esac
 """.replace("ASSIGNED_UDID", UDID)
 
 
+def simulator_tools(folder):
+    for name in ("xcrun", "axe"):
+        executable(folder / name, DEVICE)
+
+
+def simulator_bundle(app):
+    app.mkdir()
+    executable(app / "Shop", "prebuilt simulator executable")
+    info = dict(CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
+                CFBundleSupportedPlatforms=["iPhoneSimulator"])
+    (app / "Info.plist").write_bytes(plistlib.dumps(info))
+    return info
+
+
 class LocalIOS(LocalRun):
     platform = "ios"
     persona = "sven"
@@ -66,16 +80,12 @@ class LocalIOS(LocalRun):
         self.screens(2, (750, 1334), (375, 667))
         self.env.update(UDID="unrelated")
         self.app = self.work / "private Shop.app"
-        self.app.mkdir()
-        self.info = dict(CFBundleIdentifier="com.example.shop", CFBundleExecutable="Shop",
-                         CFBundleSupportedPlatforms=["iPhoneSimulator"])
-        executable(self.app / "Shop", "prebuilt simulator executable")
+        self.info = simulator_bundle(self.app)
         for name in ("pod", "xcodebuild", "sudo", "pfctl", "defaults", "dscacheutil"):
             executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
         self.runtimes = [runtime("18.4.1", MODEL), runtime("26.0", MODEL),
                          runtime("18.5", MODEL) | {"supportedArchitectures": ["x86_64"]}]
-        for name in ("xcrun", "axe"):
-            executable(self.bin / name, DEVICE)
+        simulator_tools(self.bin)
         self.command = [sys.executable, "scripts/local.py", "run", "--ios", self.persona,
                         "--model", "codex:gpt-6.2-sol", "--ios-app-path", self.app.name]
 
@@ -112,6 +122,11 @@ class LocalIOS(LocalRun):
     def test_invalid_bundle_identifier_stops_before_provisioning(self):
         self.info["CFBundleIdentifier"] = "-private"
         self.assertIn("arm64 iOS Simulator .app", self.launch(status=1))
+        self.assertFalse((self.work / "runs").exists())
+
+    def test_cyclic_bundle_link_is_rejected_without_printing_its_path(self):
+        (self.app / "private-cycle").symlink_to("private-cycle")
+        self.assertIn("link", self.launch(status=1))
         self.assertFalse((self.work / "runs").exists())
 
     def test_prebuilt_app_runs_with_saved_chatgpt_login_and_private_point_sized_evidence(self):
@@ -160,6 +175,60 @@ class LocalIOS(LocalRun):
         self.assertEqual(struct.unpack(">II", image[16:24]), (375, 667))
         self.assertFalse(list(run.rglob("*.ips")))
         self.assertNotIn("unrelated-mac-app", str(requests))
+
+    def simulate_boot(self, seconds, readiness=0):
+        # Advance only the launcher's clock while simctl is busy.
+        with (self.work / "sitecustomize.py").open("a") as hooks:
+            hooks.write(f"""
+import subprocess, time
+run_command = subprocess.run
+clock = time.monotonic
+elapsed = 0
+def slow_boot(command, *args, **kwargs):
+    global elapsed
+    if command[:2] == ["xcrun", "simctl"]:
+        duration = {{"boot": {seconds}, "bootstatus": {readiness}}}.get(command[2], 0)
+        timeout = kwargs.get("timeout")
+        if timeout is not None and timeout < duration:
+            raise subprocess.TimeoutExpired(command, timeout, output=b"private boot diagnostic")
+        elapsed += duration
+    return run_command(command, *args, **kwargs)
+time.monotonic = lambda: clock() + elapsed
+subprocess.run = slow_boot
+""")
+
+    def test_cold_simulator_boot_can_take_longer_than_thirty_seconds(self):
+        self.simulate_boot(45)
+        self.assertIn("sven: finished", self.launch())
+        self.assertIn(f"xcrun simctl bootstatus {UDID}", self.commands)
+
+    def test_simulator_boot_timeout_keeps_diagnostics_and_deletes_the_device(self):
+        self.simulate_boot(310)
+        self.assertIn("Simulator startup timed out", self.launch(status=1))
+        self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+        self.assertFalse((self.work / "sessions").exists())
+        run, = (self.work / "runs").iterdir()
+        log = (run / "sven/results/device.log").read_text()
+        self.assertIn("simctl boot timed out", log)
+        self.assertIn("private boot diagnostic", log)
+        self.assertIn("sven: incomplete", (run / "SUMMARY.md").read_text())
+
+    def test_simulator_boot_and_readiness_share_one_startup_budget(self):
+        self.simulate_boot(45, readiness=270)
+        self.assertIn("Simulator startup timed out", self.launch(status=1))
+        self.assertFalse((self.work / "installed").exists())
+
+    def test_simulator_boot_error_is_reported_even_when_already_shut_down(self):
+        executable(self.bin / "xcrun", DEVICE.replace('case "$*" in', f'''case "$*" in
+  "simctl boot {UDID} "*) echo "launchd failed to respond" >&2; exit 60 ;;
+  "simctl shutdown {UDID}") echo "Already shut down" >&2; exit 149 ;;'''))
+        output = self.launch(status=1)
+        self.assertIn("simctl boot failed (exit 60)", output)
+        self.assertNotIn("launchd", output)
+        self.assertIn(f"xcrun simctl delete {UDID}", self.commands)
+        self.assertFalse((self.work / "sessions").exists())
+        run, = (self.work / "runs").iterdir()
+        self.assertIn("launchd failed to respond", (run / "sven/results/device.log").read_text())
 
     def slow_foreground_checks(self):
         # Charge each AXe probe 15 seconds on the launcher's clock only.
@@ -265,8 +334,8 @@ esac
         self.assertTrue((run / "sven/results/sven/01.png").is_file())
         self.assertTrue((run / "sven/results/agent-events.jsonl").is_file())
 
-    def test_rejected_build_or_api_credentials_never_provision_or_start_a_session(self):
-        self.assertIn("without build options", self.launch("--ios-build", "touch unexpected", status=1))
+    def test_empty_build_or_api_credentials_never_provision_or_start_a_session(self):
+        self.assertIn("Supply a command", self.launch("--ios-build", " ", status=1))
         self.env["OPENAI_API_KEY"] = "private-key"
         self.assertIn("OPENAI_API_KEY", self.launch(status=1))
         self.assertFalse((self.work / "name").exists())

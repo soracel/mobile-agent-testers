@@ -117,6 +117,12 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         self.assertEqual([t["name"] for t in first["tools"]], ["mcp__device"])
         self.assertCountEqual([t["name"] for t in first["tools"][0]["tools"]],
                               ["screen", "tap", "swipe", "type", "back"])
+        remaining = {t["name"]: t["parameters"]["properties"] for t in second["tools"][0]["tools"]}
+        self.assertCountEqual(remaining, ["tap", "swipe", "type", "back"])
+        for action in ("tap", "swipe"):
+            for axis, bounds in remaining[action].items():
+                self.assertEqual(bounds["minimum"], 0)
+                self.assertEqual(bounds["maximum"], 1079 if axis.startswith("x") else 1919)
         prompt = first["input"][0]["content"][0]["text"]
         for part in ("anna", "Retired teacher", "Create an account", "com.example.shop", "Nexus 5",
                      "font scale x1.3", "theme dark", "language en-GB", "high contrast", "flaky network",
@@ -302,8 +308,26 @@ if [ "$1" = --version ]; then echo codex-cli 0.177.2; echo private >&2; else tou
         self.calls.append(("tap", {"x": 150, "y": 4, "device": "emulator-5554"}))
         self.explore()
         self.assert_incomplete()
+        self.assertIn("device action rejected", self.collected_status())
         self.assertFalse(any(" shell input " in line for line in self.commands))
         self.assertNotIn('"tool": "tap"', (self.results / "agent-events.jsonl").read_text())
+
+    def test_out_of_bounds_action_after_three_actions_is_identified_without_dispatch(self):
+        self.calls += [("swipe", dict(x1=547, y1=1580, x2=547, y2=620)),
+                       ("swipe", dict(x1=550, y1=1630, x2=550, y2=690)),
+                       ("tap", dict(x=540, y=1619)), ("tap", dict(x=1080, y=800))]
+        self.explore(CODEX_MAX_ACTIONS="20")
+        status = self.assert_incomplete()
+        self.assertEqual(status["actions"], 3)
+        self.assertNotIn("shell input tap 1080", "\n".join(self.commands))
+        self.assertIn("outside the screen", self.collected_status())
+
+    def test_second_initial_screen_is_identified_without_dispatch(self):
+        self.calls.append(("screen", {}))
+        self.explore()
+        self.assertEqual(self.assert_incomplete()["actions"], 0)
+        self.assertIn("repeated initial screen", self.collected_status())
+        self.assertEqual(sum(" screencap " in line for line in self.commands), 1)
 
     def test_a_proposed_tap_does_not_count_if_the_cli_exits_before_dispatch(self):
         self.calls.append(("tap", dict(x=800, y=1500)))

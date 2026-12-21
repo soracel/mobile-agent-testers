@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from codex_mobile import LocalRun, executable  # noqa: E402
 
 
-class LocalAndroid(LocalRun):
+class AndroidFixture(LocalRun):
     platform = "android"
     persona = "grace"
 
@@ -32,44 +32,18 @@ echo "$*" >> "$HOME/unexpected"
 exit 1
 """)
         self.command = [sys.executable, "scripts/local.py", "run", "--android", self.persona,
-                        "--model", "codex:gpt-6.2-sol", "--apk-path", self.apk.name]
+                        "--model", "codex:gpt-6.2-sol"]
 
     def package(self, abi):
         with zipfile.ZipFile(self.apk, "w") as archive:
             archive.writestr("AndroidManifest.xml", b"manifest")
             archive.writestr(f"lib/{abi}/libexample.so", b"library")
 
-    def test_wrong_abi_stops_before_creating_an_emulator(self):
-        self.package("x86_64")
-        output = self.launch(status=1)
-        self.assertIn("arm64-compatible Android APK", output)
-        self.assertFalse((self.work / "sessions").exists())
-
-    def test_bundled_model_missing_from_chatgpt_stops_before_boot_without_fallback(self):
-        self.prepare_emulator()
-        self.command[self.command.index("codex:gpt-6.2-sol")] = "codex:gpt-5.5"
-        output = self.launch(status=1)
-        self.assertIn("codex debug models", output)
-        self.assertFalse((self.work / "create").exists())
-        self.assertFalse((self.work / "sessions").exists())
-
-    def test_provider_rejection_before_first_screen_identifies_unavailable_model(self):
-        self.prepare_emulator()
-        self.provider_error = dict(status=400, code=None, before_screen=True,
-                                   message="The 'private' model is not supported with a ChatGPT account.")
-        output = self.launch()
-        self.assertIn("incomplete (model unavailable) (0 actions)", output)
-        run, = (self.work / "runs").iterdir()
-        summary = (run / "SUMMARY.md").read_text()
-        self.assertIn("incomplete (model unavailable) (0 actions)", summary)
-        self.assertNotIn("private", summary)
-        self.assertNotIn("screencap", (self.work / "device.log").read_text())
-        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
-
     def prepare_emulator(self, foreground="com.example.shop", activity="com.example.shop/.Welcome"):
         executable(self.bin / "aapt2", """#!/bin/sh
-test "$1 $2" = "dump packagename" && test -s "$3" || exit 1
-echo com.example.shop
+test "$1 $2" = "dump badging" && test -s "$3" || exit 1
+echo "package: name='com.example.shop' versionName='1.0'
+minSdkVersion:'30'"
 """)
         executable(self.bin / "avdmanager", """#!/bin/sh
 if [ "$*" = 'list device -c' ]; then echo pixel_7; echo pixel_4; exit; fi
@@ -94,7 +68,15 @@ def shutdown(*args):
         (Path.home() / "shut-down").touch()
     sys.exit(0)
 signal.signal(signal.SIGTERM, shutdown)
-(Path.home() / 'emulator.pid').write_text(str(os.getpid()))
+pid = Path.home() / 'emulator.pid'
+if pid.exists():
+    try:
+        os.kill(int(pid.read_text()), 0)
+    except ProcessLookupError:
+        pass
+    else:
+        sys.exit("Two emulators running at once")
+pid.write_text(str(os.getpid()))
 signal.alarm(45)
 print('private emulator output', flush=True)
 with socket.create_connection(('127.0.0.1', int(port))) as client:
@@ -143,6 +125,88 @@ case "$*" in
   'exec-out cat '*) echo '<?xml version="1.0"?><hierarchy><node text="private Search" bounds="[700,1400][900,1600]"/></hierarchy>' ;;
 esac
 """.replace("FOREGROUND", foreground).replace("RESOLVED_ACTIVITY", activity))
+
+
+class LocalAndroid(AndroidFixture):
+    def setUp(self):
+        super().setUp()
+        self.command.extend(["--apk-path", self.apk.name])
+
+    def test_wrong_abi_stops_before_creating_an_emulator(self):
+        self.package("x86_64")
+        output = self.launch(status=1)
+        self.assertIn("arm64-compatible Android APK", output)
+        self.assertFalse((self.work / "sessions").exists())
+
+    def test_two_personas_reuse_one_prebuilt_apk_on_fresh_emulators(self):
+        self.prepare_emulator()
+        self.screens(4, (1080, 1920), (540, 960))
+        self.calls.append(("tap", {"x": 800, "y": 1500}))
+        self.answer["screens"] = ["02"]
+        self.env.update(CODEX_MAX_ACTIONS="1", CODEX_TIMEOUT_MINUTES="7")
+        # Simulate a developer replacing the source APK after the first install.
+        adb = self.bin / "adb"
+        adb.rename(self.bin / "device-adb")
+        executable(adb, """#!/bin/sh
+if [ "$3" = install ]; then
+    cp "$5" "$HOME/installed-$(wc -l < "$HOME/create" | tr -d ' ')"
+    echo replacement > "$HOME/private app.apk"
+fi
+exec device-adb "$@"
+""")
+        original = self.apk.read_bytes()
+        output = self.launch("--android", "malik", "--block-hosts", "analytics.example")
+        self.assertIn("grace: finished", output)
+        self.assertIn("malik: finished", output)
+        self.assertEqual((self.work / "installed-1").read_bytes(), original)
+        self.assertEqual((self.work / "installed-2").read_bytes(), original)
+        self.assertEqual(self.apk.read_text(), "replacement\n")
+        created = (self.work / "create").read_text().splitlines()
+        self.assertEqual(len({line.split("--name ")[1].split()[0] for line in created}), 2)
+        commands = (self.work / "device.log").read_text()
+        self.assertEqual(commands.count("shell ping6 "), 2)
+        self.assertIn("font_scale 2.0", commands)
+        self.assertIn("font_scale 1.0", commands)
+        run, = (self.work / "runs").iterdir()
+        self.assertIn("2 complete, 0 incomplete", (run / "SUMMARY.md").read_text())
+        for pid in ("grace", "malik"):
+            results = run / pid / "results"
+            self.assertTrue((results / pid / "trace.json").is_file())
+            self.assertTrue((results / pid / "02.png").is_file())
+            self.assertIn("private emulator output", (results / "device.log").read_text())
+
+    def test_bundled_model_missing_from_chatgpt_stops_before_boot_without_fallback(self):
+        self.prepare_emulator()
+        self.command[self.command.index("codex:gpt-6.2-sol")] = "codex:gpt-5.5"
+        output = self.launch(status=1)
+        self.assertIn("codex debug models", output)
+        self.assertFalse((self.work / "create").exists())
+        self.assertFalse((self.work / "sessions").exists())
+
+    def test_incomplete_first_persona_run_does_not_hide_the_next_result(self):
+        self.prepare_emulator()
+        (self.work / "screen-1.png").write_bytes(b"broken capture")
+        output = self.launch("--android", "malik")
+        self.assertIn("WARNING: grace: incomplete", output)
+        self.assertIn("malik: finished", output)
+        run, = (self.work / "runs").iterdir()
+        summary = (run / "SUMMARY.md").read_text()
+        self.assertIn("1 complete, 1 incomplete. 1 completed with no issues.", summary)
+        self.assertIn("grace: incomplete", summary)
+        self.assertIn("malik: finished", summary)
+
+    def test_provider_rejection_before_first_screen_identifies_unavailable_model(self):
+        self.prepare_emulator()
+        self.provider_error = dict(status=400, code=None, before_screen=True,
+                                   message="The 'private' model is not supported with a ChatGPT account.")
+        output = self.launch()
+        self.assertIn("incomplete (model unavailable) (0 actions)", output)
+        run, = (self.work / "runs").iterdir()
+        summary = (run / "SUMMARY.md").read_text()
+        self.assertIn("incomplete (model unavailable) (0 actions)", summary)
+        self.assertNotIn("private", summary)
+        self.assertNotIn("screencap", (self.work / "device.log").read_text())
+        self.assertEqual((self.work / "sessions").read_text().splitlines(), ["gpt-6.2-sol"])
 
     def test_resolved_activity_must_belong_to_the_installed_apk_before_launch(self):
         self.prepare_emulator(activity="com.example.shop.other/.Welcome")

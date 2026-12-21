@@ -14,9 +14,12 @@ import color_filter  # noqa: E402
 import ecr_trace  # noqa: E402
 
 
-def adb(*a, raw=False):
-    r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
-    return r.stdout if raw else r.stdout.decode("utf-8", "replace")
+def adb_bytes(*a) -> bytes:
+    return subprocess.run(["adb", *a], capture_output=True, timeout=60).stdout
+
+
+def adb(*a) -> str:
+    return adb_bytes(*a).decode("utf-8", "replace")
 
 
 def parse_tree(xml):
@@ -43,7 +46,7 @@ def elements(root, w, h):
         if x2 <= x1 or y2 <= y1:
             continue
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-        if not (0 <= cx <= w and 0 <= cy <= h):
+        if not (0 <= cx < w and 0 <= cy < h):
             continue
         kind = "field" if edit else ("button" if n.get("clickable") == "true" else "text")
         out.append(f'- {kind} "{(text or desc)[:70]}" centre=({cx},{cy})')
@@ -57,7 +60,7 @@ def main(argv=None):
     out, nn = Path(args[0]), args[1]
     strict = "--json" in args[2:]
     out.mkdir(parents=True, exist_ok=True)
-    png = adb("exec-out", "screencap", "-p", raw=True)
+    png = adb_bytes("exec-out", "screencap", "-p")
     png = png[png.find(b"\x89PNG"):] if b"\x89PNG" in png else png  # foldables print a warning first
     img = color_filter.apply(Image.open(io.BytesIO(png)).convert("RGB"))
     w, h = img.size

@@ -14,6 +14,10 @@ class RestrictionError(ValueError):
     """Only static status labels or HTTP status numbers may reach logs."""
 
 
+class DeviceError(RestrictionError):
+    """A fixed failure code, never a proposed tool name, arguments or screen text."""
+
+
 def require(valid, reason):
     if not valid:
         raise RestrictionError(reason)
@@ -78,17 +82,23 @@ class RestrictedSession(ABC):
             self.check_answer(text)
             self.final = text
         else:
-            require(item.get("type") == "function_call" and item.get("namespace") == NAMESPACE
-                    and self.allowed(item.get("name"), json.loads(item["arguments"])), "device action")
+            if item.get("type") != "function_call" or item.get("namespace") != NAMESPACE:
+                raise DeviceError("device_action")
+            try:
+                args = json.loads(item["arguments"])
+            except (KeyError, TypeError, ValueError):
+                raise DeviceError("device_action") from None
+            if not self.allowed(item.get("name"), args):
+                raise DeviceError("device_action")
             self.calls.append(item)
         self.awaiting_response = False
 
     @abstractmethod
-    def observation(self, number):
+    def observation(self, number) -> tuple[str, bytes]:
         """Expected text and PNG from the dedicated MCP server."""
 
     @abstractmethod
-    def allowed(self, name, args):
+    def allowed(self, name, args) -> bool:
         """Check order, arguments and remaining budget before dispatch."""
 
     @abstractmethod
