@@ -13,15 +13,13 @@ actions and score of each persona) and the improvements by area and impact.
 The summary ends with one line that names the tool, and so do the draft issues and
 the Slack or Discord message. SUMMARY_CREDIT=0 removes it everywhere.
 Usage: python3 scripts/summarize.py <collected_run_dir>"""
-import json, math, os, re, shutil, stat, subprocess, sys
+import json, math, os, re, shutil, subprocess, sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
-ORDER = {"blocker": 0, "major": 1, "minor": 2, "cosmetic": 3}
-RESULTS = ("yes", "unclear", "no")   # answers of briefs/reproduce.md, in table order
-GOALS = ("yes", "partly", "no")      # goal_reached of briefs/improve.md
-IMPACTS = ("high", "medium", "low")
+from persona_runs import AREAS, GOALS, IMPACTS, ORDER, RESULTS, read_runs, regular_under
+
 REPO = "https://github.com/pierridotite/mobile-agent-testers"
 
 
@@ -30,8 +28,6 @@ def credit(markdown=True):
     if os.environ.get("SUMMARY_CREDIT", "1").strip() == "0":
         return ""
     return f"Tested with [mobile-agent-testers]({REPO})." if markdown else f"Tested with mobile-agent-testers: {REPO}"
-AREAS = ("onboarding", "navigation", "copy", "layout", "feedback", "trust", "performance",
-         "feature", "accessibility", "translation")
 CLASSES = ["layout and text size", "feedback and errors", "accessibility", "translation",
            "right to left", "tablet", "system bars", "copy", "visual polish", "crash",
            "likely test artefact"]
@@ -51,40 +47,11 @@ Reports (id. [persona, severity, screen] title):
 """
 
 
-def _regular_under(root, path):
-    """Resolved path to a regular file under root with no symlink components inside root, or None."""
-    try:
-        rel = path.relative_to(root)
-    except ValueError:
-        return None
-    cur = root
-    for part in rel.parts:
-        cur = cur / part
-        if cur.is_symlink():
-            return None
-    try:
-        if not stat.S_ISREG(path.lstat().st_mode):
-            return None
-        root_resolved = root.resolve()
-        resolved = path.resolve()
-    except OSError:
-        return None
-    return resolved if root_resolved in resolved.parents else None
-
-
-def per_persona(run_dir):
-    """(persona, content of its findings.json) for each persona of a collected run."""
-    root = Path(run_dir)
-    for f in sorted(root.glob("*/results/*/findings.json")):
-        target = _regular_under(root, f)
-        if target is None:
-            continue
-        try:
-            data = json.loads(target.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if isinstance(data, dict):
-            yield f.parent.name, data
+def per_persona(run_dir, runs=None):
+    """Only share findings that are usable for this brief, or from older formats."""
+    for run in read_runs(run_dir) if runs is None else runs:
+        if run.data is not None:
+            yield run.persona, run.data
 
 
 def number(x):
@@ -104,9 +71,9 @@ def text(x, default=""):
     return s or default
 
 
-def load(run_dir):
+def load(run_dir, runs=None):
     findings, scores = [], []
-    for persona, data in per_persona(run_dir):
+    for persona, data in per_persona(run_dir, runs):
         if number(data.get("score")) is not None:
             scores.append(data["score"])
         issues = data.get("issues")
@@ -120,10 +87,10 @@ def load(run_dir):
     return findings, scores
 
 
-def load_reproduction(run_dir):
+def load_reproduction(run_dir, runs=None):
     """One row per persona that answered `reproduced`, and the title of the bug report."""
     rows, title = [], ""
-    for persona, data in per_persona(run_dir):
+    for persona, data in per_persona(run_dir, runs):
         answer = str(data.get("reproduced") or "").strip().lower()
         if answer:
             evidence = data.get("evidence") if isinstance(data.get("evidence"), list) else []
@@ -131,7 +98,7 @@ def load_reproduction(run_dir):
                          "evidence": [str(e) for e in evidence], "note": str(data.get("note") or "").strip()})
     root = Path(run_dir)
     for b in sorted(root.glob("*/results/bug_report.md")):
-        target = _regular_under(root, b)
+        target = regular_under(root, b)
         if target is None:
             continue
         try:
@@ -143,10 +110,10 @@ def load_reproduction(run_dir):
     return rows, title
 
 
-def load_walkthrough(run_dir):
+def load_walkthrough(run_dir, runs=None):
     """Goal reached, actions, score and improvements of each persona that followed briefs/improve.md."""
     rows = []
-    for persona, data in per_persona(run_dir):
+    for persona, data in per_persona(run_dir, runs):
         goal = str(data.get("goal_reached") or "").strip().lower()
         ideas = []
         raw = data.get("improvements")
@@ -295,7 +262,23 @@ def cell(s):
     return str(s).replace("|", "\\|").replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
 
 
-def render(findings, scores, groups, by_claude, repro=None, walk=None):
+def run_counts(runs):
+    completed = sum(r.outcome.startswith("completed") for r in runs)
+    empty = sum(r.outcome == "completed with zero findings" for r in runs)
+    incomplete = sum(r.outcome == "incomplete" for r in runs)
+    unknown = len(runs) - completed - incomplete
+    return f"{completed} completed ({empty} with zero findings), {incomplete} incomplete, {unknown} unverified."
+
+
+def render_runs(runs):
+    lines = ["## Persona runs", "", run_counts(runs),
+             "", "| Persona | Agent | Persona run | Check |", "|---|---|---|---|"]
+    for r in runs:
+        lines.append(f"| {cell(r.persona)} | {r.process} | {r.outcome} | {r.reason} |")
+    return lines + [""]
+
+
+def render(findings, scores, groups, by_claude, repro=None, walk=None, runs=()):
     by_id = {f["id"]: f for f in findings}
     rows = []
     for g in groups:
@@ -307,6 +290,14 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
     rows.sort(key=lambda r: (ORDER.get(r["sev"], 9), -len(r["personas"]), r["title"].lower()))
     personas = sorted({f["persona"] for f in findings})
     lines, reproduced = ["# Agent test summary", ""], bool(repro and repro[0])
+    if runs:
+        lines += render_runs(runs)
+        if not (findings or reproduced or walk):
+            if scores:
+                lines += [f"Average score {sum(scores) / len(scores):.1f}/10.", ""]
+            if credit():
+                lines += [credit(), ""]
+            return "\n".join(lines)
     if reproduced:
         lines += render_reproduction(*repro)
     if walk:
@@ -315,7 +306,9 @@ def render(findings, scores, groups, by_claude, repro=None, walk=None):
         lines += ["## Everything else the agents reported" if reproduced else "## Issues", ""]
         if not findings:
             return "\n".join(lines + ["Nothing else." if reproduced else "No issues reported."]) + "\n"
-    head = f"{len(findings)} reports from {len(personas)} personas"
+    reports = "report" if len(findings) == 1 else "reports"
+    people = "persona" if len(personas) == 1 else "personas"
+    head = f"{len(findings)} {reports} from {len(personas)} {people}"
     if scores:
         head += f", average score {sum(scores) / len(scores):.1f}/10"
     lines.append(head + ".")
@@ -357,10 +350,11 @@ def main():
         sys.exit(__doc__)
     if hasattr(sys.stdout, "reconfigure"):   # Windows writes cp1252 by default: titles in Arabic, Turkish... need UTF-8
         sys.stdout.reconfigure(encoding="utf-8")
-    findings, scores = load(sys.argv[1])
+    runs = list(read_runs(sys.argv[1]))
+    findings, scores = load(sys.argv[1], runs)
     groups = group_with_claude(findings)
     print(render(findings, scores, groups or group_by_title(findings), groups is not None,
-                 load_reproduction(sys.argv[1]), load_walkthrough(sys.argv[1])), end="")
+                 load_reproduction(sys.argv[1], runs), load_walkthrough(sys.argv[1], runs), runs), end="")
 
 
 if __name__ == "__main__":

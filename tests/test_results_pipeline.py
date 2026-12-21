@@ -5,12 +5,16 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from test_summarize import PNG  # noqa: E402
+
 FAKE_GH = """#!/usr/bin/env bash
 # Stands in for the GitHub CLI: the run's artifacts are already in $FAKE_ARTIFACTS
 case "$1 $2" in
@@ -74,6 +78,60 @@ class ResultsPipeline(unittest.TestCase):
         self.assertEqual((out / "noah/results/noah/report.md").read_text(encoding="utf-8"), REPORT)
         self.assertIn("| minor | Device name cut | 1 (noah) | Settings |",
                       (out / "SUMMARY.md").read_text(encoding="utf-8"))
+
+    def test_local_and_decrypted_summaries_agree_even_when_successful_agents_miss_evidence(self):
+        with tempfile.TemporaryDirectory() as work:
+            local, out, artifacts = (Path(work, name) for name in ("local", "collected", "artifacts"))
+            gh = Path(work, "gh")
+            gh.write_text(FAKE_GH)
+            gh.chmod(0o755)
+            env = dict(os.environ, PATH=f"{work}{os.pathsep}{os.environ['PATH']}", FAKE_ARTIFACTS=str(artifacts),
+                       SUMMARY_GROUPING="0", SUMMARY_WEBHOOK_URL="", GITHUB_ACTIONS="false")
+            expected = {}
+            for agent, clean, partial in (("claude", "anna", "noah"), ("codex", "kenji", "layla")):
+                for persona in (clean, partial):
+                    runner = local / persona
+                    folder = runner / "results" / persona
+                    folder.mkdir(parents=True)
+                    shutil.copy(self.runner / "results_public.pem", runner)
+                    output = dict(type="result", subtype="success", is_error=False, result="Private transcript")
+                    if agent == "codex":
+                        output["agent"] = agent
+                    state = "completed with zero findings" if persona == clean else "incomplete"
+                    original = json.dumps(output)
+                    expected[persona] = original, state
+                    (folder.parent / "agent-output.json").write_text(original)
+                    (folder.parent / "agent-errors.txt").write_text("Private log")
+                    (folder / "report.md").write_text(REPORT)
+                    (folder / "01.png").write_bytes(PNG)
+                    issues = [] if persona == clean else [
+                        dict(title="Private finding", severity="minor", screen="Settings", screens=["02"])]
+                    (folder / "findings.json").write_text(json.dumps(dict(score=7, issues=issues)))
+                    status = run([sys.executable, str(ROOT / "scripts/agent_status.py"), "results/agent-output.json",
+                                  "results/agent-errors.txt", persona, "AGENT_BRIEF.md", "0"],
+                                 cwd=runner, env=dict(env, AGENT_CLI=agent))
+                    self.assertNotIn("Private", status.stdout + status.stderr)
+                    run(["bash", str(ROOT / "scripts/encrypt_results.sh"), persona], cwd=runner, env=env)
+                    shutil.copytree(runner / "results.enc", artifacts / f"results-{persona}")
+
+            summary = run([sys.executable, str(ROOT / "scripts/summarize.py"), str(local)], env=env).stdout
+            # Recollecting into the same directory must not fill a gap with a previous run's capture.
+            stale = out / "noah/results/noah/02.png"
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(PNG)
+            collected = run(["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
+                            cwd=work, env=env)
+            self.assertEqual((out / "SUMMARY.md").read_text(encoding="utf-8"), summary)
+            self.assertFalse(stale.exists())
+            self.assertEqual(next((out / "noah").glob("previous.*/results/noah/02.png")).read_bytes(), PNG)
+            self.assertIn("2 completed (2 with zero findings), 2 incomplete", summary)
+            for persona, (original, state) in expected.items():
+                self.assertEqual((out / persona / "results/agent-output.json").read_text(), original)
+                self.assertIn(f"| {persona} | finished (exit 0) | {state} |", summary)
+                if state == "incomplete":
+                    self.assertIn("Private finding", (out / persona / "results" / persona / "findings.json").read_text())
+            for secret in ("Private", "Secret C"):
+                self.assertNotIn(secret, collected.stdout + collected.stderr + summary)
 
     def collect_custom_archive(self, build_tar):
         with tempfile.TemporaryDirectory() as work:

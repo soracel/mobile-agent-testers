@@ -54,6 +54,12 @@ for key in "$OUT"/enc/*/*.key.bin; do
     rm -f "$tgz"; echo "::error::refusing $name: the archive contains a link or special file"; exit 1
   fi
   mkdir -p "$OUT/$name"
+  # A previous download can contain a report or screenshot missing from this archive.
+  # Keep that copy (and any local notes) outside the active results tree.
+  if [ -e "$OUT/$name/results" ] || [ -L "$OUT/$name/results" ]; then
+    previous=$(mktemp -d "$OUT/$name/previous.XXXXXXXX")
+    mv "$OUT/$name/results" "$previous/"
+  fi
   tar xzf "$tgz" -C "$OUT/$name"
   rm -f "$tgz"
   # no agent-output.json: no agent ran (map=robot, the map maker with no model)

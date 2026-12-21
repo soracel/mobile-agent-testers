@@ -8,8 +8,9 @@ or key, no API credit, rate limit, overloaded API, or no output.
 On GitHub Actions (GITHUB_ACTIONS=true) it adds an annotation for each problem,
 shown on the run page, and one row to the job summary. Elsewhere, like in
 scripts/collect.sh, it prints one plain line.
-Usage: python3 scripts/agent_status.py <agent-output.json> <agent-errors.txt> <persona>"""
-import json, os, re, sys
+Usage: python3 scripts/agent_status.py <agent-output.json> <agent-errors.txt> <persona> [brief exit_code]"""
+import json, os, re, sys, tempfile
+from pathlib import Path
 
 # (status, regex on the agent's final message and its stderr), first match wins
 PATTERNS = [
@@ -54,7 +55,7 @@ def classify(output_path, errors_path):
     raw, errors = read(output_path).strip(), read(errors_path)
     try:
         data = json.loads(raw) if raw else None
-    except ValueError:
+    except (ValueError, RecursionError):
         data = None
     if isinstance(data, list):   # some versions print every message: the result comes last
         data = next((m for m in reversed(data) if isinstance(m, dict) and m.get("type") == "result"), None)
@@ -99,9 +100,20 @@ def secret_name():
     return "CLAUDE_CODE_OAUTH_TOKEN (token from claude setup-token)"
 
 
+def record_mission(output, persona, brief, exit_code):
+    """The runner knows the selected brief and exit code. Keep the CLI's output intact."""
+    folder = Path(output).parent
+    # Replace any agent-written file without following a link.
+    with tempfile.NamedTemporaryFile("w", dir=folder, delete=False) as f:
+        json.dump({"persona": persona, "brief": brief, "exit_code": int(exit_code)}, f)
+    os.replace(f.name, folder / "mission.json")
+
+
 def main(argv):
-    if len(argv) != 4:
+    if len(argv) not in (4, 6):
         sys.exit(__doc__)
+    if len(argv) == 6:
+        record_mission(argv[1], argv[3], argv[4], argv[5])
     persona = re.sub(r"[^\w.-]", "", argv[3]) or "agent"
     status, details = classify(argv[1], argv[2])
     line = f"{persona}: {describe(status, details)}"

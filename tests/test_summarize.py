@@ -1,4 +1,5 @@
 """scripts/summarize.py: merges every persona's findings.json into SUMMARY.md."""
+import base64
 import contextlib
 import io
 import json
@@ -13,6 +14,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import summarize  # noqa: E402
+
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC")
 
 FINDINGS = {
     "anna": {"score": 6, "issues": [
@@ -32,6 +35,174 @@ def write_run(base, findings):
         d = Path(base, persona, "results", persona)
         d.mkdir(parents=True)
         (d / "findings.json").write_text(json.dumps(data) if isinstance(data, dict) else data, encoding="utf-8")
+
+
+class PersonaRuns(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def result(self, persona, data=None, report="I reached the home screen.", brief="AGENT_BRIEF.md"):
+        write_run(self.root, {persona: {"score": 8, "issues": []} if data is None else data})
+        folder = self.root / persona / "results" / persona
+        (folder.parent / "mission.json").write_text(json.dumps(
+            {"persona": persona, "brief": brief, "exit_code": 0}))
+        (folder.parent / "agent-output.json").write_text('{"type":"result","subtype":"success"}')
+        (folder / "report.md").write_text(report, encoding="utf-8")
+        (folder / "01.png").write_bytes(PNG)
+        return folder
+
+    def summary(self):
+        return subprocess.check_output([sys.executable, ROOT / "scripts/summarize.py", self.root],
+                                       env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
+
+    def test_successful_agent_can_leave_an_incomplete_persona_run(self):
+        self.result("anna")
+        issue = {"title": "Clipped", "severity": "major", "screen": "Home", "screens": ["01"]}
+        self.result("noah", {"score": 6, "issues": [issue]}, "Clipped on screenshot 01.")
+        (self.result("kenji", {"score": 1, "issues": [dict(issue, title="Private")]}) / "report.md").unlink()
+        (self.result("malik") / "findings.json").unlink()
+        md = self.summary()
+        self.assertIn("2 completed (1 with zero findings), 2 incomplete", md)
+        self.assertIn("| anna | finished (exit 0) | completed with zero findings |", md)
+        self.assertIn("| noah | finished (exit 0) | completed |", md)
+        self.assertIn("| kenji | finished (exit 0) | incomplete | Missing or unreadable report", md)
+        self.assertIn("| malik | finished (exit 0) | incomplete | Missing or invalid findings", md)
+        self.assertIn("1 report from 1 persona, average score 7.0/10.", md)
+        self.assertIn("Clipped", md)
+        self.assertNotIn("Private", md)
+
+    def test_malformed_findings_and_broken_reports_cannot_hide_other_runs(self):
+        issue = dict(title="Private", severity="major", screen="Home", screens=["01"])
+        bad = ["{", "null", {"score": True, "issues": []}, {"score": 11, "issues": []},
+               {"score": 6, "issues": {}}, {"issues": []}, {"score": 4, "issues": [None]}]
+        for field, value in (("title", " "), ("title", "\ud800"), ("severity", "bad"), ("screen", []),
+                             ("screens", []), ("screens", "01"), ("screens", [True])):
+            bad.append({"score": 7, "issues": [dict(issue, **{field: value})]})
+        for i, data in enumerate(bad):
+            self.result(f"bad{i}", data)
+        self.result("blank", report=" \t\n")
+        (self.result("broken") / "report.md").write_bytes(b"\xff")
+        self.result("links", report="[01](01.png)")
+        self.result("anna", report="I got stuck on login. Screenshot 01.")
+        md = self.summary()
+        self.assertIn("1 completed (1 with zero findings), 17 incomplete", md)
+        self.assertIn("| anna | finished (exit 0) | completed with zero findings |", md)
+        self.assertNotIn("Private", md)
+
+    def test_every_screenshot_must_be_readable_and_intact_even_with_no_findings(self):
+        (self.result("missing") / "01.png").unlink()
+        (self.result("truncated") / "01.png").write_bytes(PNG[:-5])
+        (self.result("damaged") / "01.png").write_bytes(PNG[:45] + b"X" + PNG[46:])
+        (self.result("fake") / "01.png").write_bytes(PNG[:33] + PNG[-12:])
+        (self.result("empty") / "01.png").write_bytes(b"")
+        issue = dict(title="Clipped", screen="Home", severity="major", screens=["01", "02"])
+        folder = self.result("partial", {"score": 7, "issues": [issue]})
+        (folder / "02.png").write_bytes(b"not a PNG")
+        md = self.summary()
+        self.assertIn("0 completed (0 with zero findings), 6 incomplete", md)
+        self.assertEqual(md.count("Missing or invalid screenshot"), 6)
+        for misleading in ("Clipped", "0 reports", "No issues", "average score"):
+            self.assertNotIn(misleading, md)
+
+    def test_references_are_scoped_to_the_same_persona_run(self):
+        self.result("anna", report="Opened Home. [01](01.png)")
+        self.result("path", report="Opened Home. ![Home](results/anna/01.png)")
+        self.result("relative", report="Opened Home. [01](../anna/01.png)")
+        self.result("missing", report="See screenshots 01, 02.")
+        self.result("list", report="See screenshots 01 and 02.")
+        self.result("broken", report="I tried to log in. ![Home](missing.jpg)")
+        self.result("wrong", report="Home. [02](01.png)")
+        self.result("other", report="Opened Home. Screenshot 01 and results/anna/01.png")
+        issue = dict(title="Clipped", screen="Home", severity="major", screens=["../anna/01.png"])
+        self.result("mixed", {"score": 7, "issues": [issue]})
+        self.result("noah", {"score": 7, "issues": [dict(issue, screens=["01.png"])]},
+                    "Clipped. See results/noah/01.png.")
+        md = self.summary()
+        self.assertIn("2 completed (1 with zero findings), 8 incomplete", md)
+        self.assertIn("| anna | finished (exit 0) | completed with zero findings |", md)
+        self.assertIn("| noah | finished (exit 0) | completed |", md)
+
+    def test_links_and_special_files_cannot_substitute_for_evidence(self):
+        anna = self.result("anna")
+        for name, file in (("report", "report.md"), ("findings", "findings.json"), ("image", "01.png")):
+            target = self.result(name) / file
+            target.unlink()
+            target.symlink_to(anna / file)
+        if hasattr(os, "mkfifo"):
+            target = self.result("fifo") / "01.png"
+            target.unlink()
+            os.mkfifo(target)
+        md = self.summary()
+        self.assertIn("1 completed (1 with zero findings)", md)
+        self.assertIn("| image | finished (exit 0) | incomplete |", md)
+        self.assertIn("| report | finished (exit 0) | incomplete |", md)
+        self.assertIn("| findings | finished (exit 0) | incomplete |", md)
+
+    def test_a_failed_agent_or_mismatched_artifact_cannot_count_as_clean(self):
+        folder = self.result("failed").parent
+        (folder / "agent-output.json").write_text('{"subtype":"error_max_turns"}')
+        (folder / "mission.json").write_text(json.dumps(
+            dict(persona="failed", brief="AGENT_BRIEF.md", exit_code=1)))
+        (self.result("mixed").parent / "mission.json").write_text(json.dumps(
+            dict(persona="other", brief="AGENT_BRIEF.md", exit_code=0)))
+        (self.result("broken").parent / "mission.json").write_text("{")
+        (self.result("unknown").parent / "agent-output.json").unlink()
+        md = self.summary()
+        self.assertIn("0 completed (0 with zero findings), 4 incomplete", md)
+        self.assertIn("| failed | used all its turns (exit 1) | incomplete |", md)
+        self.assertIn("| mixed | finished (exit 0) | incomplete |", md)
+        self.assertNotIn("0 reports", md)
+
+    def test_custom_legacy_and_model_free_results_remain_readable_and_unverified(self):
+        self.result("custom", FINDINGS["anna"], brief="briefs/mine.md")
+        write_run(self.root, {"legacy": FINDINGS["noah"]})
+        replay = self.root / "replay" / "results" / "replay"
+        replay.mkdir(parents=True)
+        (replay / "replays.json").write_text('{"replays":[]}')
+        md = self.summary()
+        self.assertIn("0 completed (0 with zero findings), 0 incomplete, 3 unverified", md)
+        self.assertIn("| replay |", md)
+        self.assertIn("Icon buttons have no name", md)
+        self.assertIn("App crashes on rotate", md)
+
+    def test_only_an_evidenced_negative_reproduction_with_no_issues_counts_as_clean(self):
+        brief = "briefs/reproduce.md"
+        verdict = {"issues": [], "reproduced": "no", "evidence": ["01"], "note": "The tab opened."}
+        for answer in ("yes", "no", "unclear"):
+            self.result(answer, dict(verdict, reproduced=answer), f"**Reproduced:** {answer}\n\nI tapped Home.", brief)
+        self.result("conflict", verdict, "# Reproduced: yes\nI saw the crash.", brief)
+        self.result("missing", dict(verdict, evidence=["02"], note="Private"), "Reproduced: no\nI tried.", brief)
+        self.result("bad", dict(verdict, reproduced="maybe"), "Reproduced: maybe\nI tried.", brief)
+        self.result("blank", dict(verdict, note=""), "Reproduced: no\nThe tab opened.", brief)
+        self.result("contradiction", verdict, "Reproduced: no\n\n**Reproduced:** yes", brief)
+        self.result("other", dict(verdict, note="See results/anna/01.png"), "Reproduced: no\nTab opened.", brief)
+        md = self.summary()
+        self.assertIn("3 completed (1 with zero findings), 6 incomplete", md)
+        self.assertIn("| no | finished (exit 0) | completed with zero findings |", md)
+        self.assertIn("| yes | finished (exit 0) | completed |", md)
+        self.assertIn("Reproduced on 1 of 3 devices, not reproduced on 1, unclear on 1.", md)
+        self.assertNotIn("Private", md)
+
+    def test_a_blocked_walkthrough_can_be_complete_but_needs_evidence_for_each_improvement(self):
+        brief = "briefs/improve.md"
+        report = "# Goal reached: no\n**Score:** 5/10\n\nI was blocked by the permissions screen (01.png)."
+        idea = dict(title="Explain permissions", screen="Home", area="onboarding", impact="high",
+                    screens=["01"], why="I could not continue.")
+        data = dict(issues=[], score=5, goal_reached="no", actions=1, improvements=[idea])
+        self.result("blocked", data, report, brief)
+        self.result("missing", dict(data, improvements=[dict(idea, title="Private", screens=["02"])]), report, brief)
+        self.result("bad", dict(data, improvements=[dict(idea, impact="")]), report, brief)
+        self.result("actions", dict(data, actions=True), report, brief)
+        self.result("conflict", dict(data, goal_reached="yes"), report, brief)
+        self.result("wrong", {"score": 5, "issues": []}, report, brief)
+        md = self.summary()
+        self.assertIn("1 completed (0 with zero findings), 5 incomplete", md)
+        self.assertIn("| blocked | finished (exit 0) | completed |", md)
+        self.assertIn("Goal reached: yes for 0, partly for 0, no for 1", md)
+        self.assertIn("Explain permissions", md)
+        self.assertNotIn("Private", md)
 
 
 class Summary(unittest.TestCase):

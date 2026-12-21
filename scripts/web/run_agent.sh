@@ -60,7 +60,7 @@ else
     > results/agent-output.json 2> results/agent-errors.txt
 fi
 CODE=$?
-python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
+python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" "$BRIEF" "$CODE" || true
 stop_browser
 trap - EXIT
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"

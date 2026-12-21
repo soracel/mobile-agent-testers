@@ -150,6 +150,20 @@ class Post(unittest.TestCase):
 
 
 class Main(unittest.TestCase):
+    def test_the_short_summary_does_not_call_an_incomplete_run_clean(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SUMMARY_WEBHOOK_URL": SLACK}), \
+                mock.patch.object(sys, "argv", ["notify.py", tmp]), \
+                mock.patch.object(notify, "post", return_value=True) as post:
+            write_run(tmp, {"anna": FINDINGS["anna"]})
+            root = Path(tmp, "anna/results")
+            (root / "mission.json").write_text(json.dumps(dict(persona="anna", brief="AGENT_BRIEF.md", exit_code=0)))
+            (root / "agent-output.json").write_text('{"subtype":"success"}')
+            self.assertEqual(notify.main(), 0)
+            text = post.call_args[0][1]
+            self.assertIn("1 incomplete", text)
+            self.assertNotIn("no issues", text)
+            self.assertNotIn("Send button", text)
+
     def test_nothing_happens_without_the_variable(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SUMMARY_WEBHOOK_URL": ""}), \
                 mock.patch.object(sys, "argv", ["notify.py", tmp]), \

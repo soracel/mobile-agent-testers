@@ -70,7 +70,7 @@ else
     > results/agent-output.json 2> results/agent-errors.txt
 fi
 CODE=$?
-python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
+python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" "$BRIEF" "$CODE" || true
 if [ -n "$REC" ]; then
   kill -INT "$REC" 2>/dev/null
   for _ in $(seq 1 30); do kill -0 "$REC" 2>/dev/null || break; sleep 1; done

@@ -41,3 +41,29 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 Agents read the screen from screenshots and the accessibility tree, so any UI
 toolkit works. Labelled widgets (Flutter `Semantics`, `contentDescription`,
 `accessibilityLabel`) give them more precise tap targets.
+
+## Reading the results
+
+`bash scripts/collect.sh <run id>` writes `runs/<run id>/SUMMARY.md`. To check
+the files again locally, run `python3 scripts/summarize.py runs/<run id>`.
+Collecting again keeps each earlier results folder under `<persona>/previous.*/`
+so a missing screenshot cannot be supplied by an older download.
+
+The **Agent** column shows how the CLI finished. The **Persona run** column
+shows whether the tester supplied the evidence the brief asks for. The runner
+records the persona, selected brief and exit code in `results/mission.json`
+alongside the original agent output. These files stay inside the encrypted results.
+
+- **Completed** requires a successful agent, a readable report, valid findings
+  and numbered PNG screenshots from that persona run. Check the screenshots
+  yourself to see whether they support the report.
+- **Completed with zero findings** is part of the completed count. A walkthrough
+  can finish with a blocked goal. A reproduction can finish with any documented
+  verdict. Only a negative verdict with no incidental issues counts as zero.
+  Suggested improvements count as findings.
+- **Incomplete** tells you what to check. Partial reports and logs stay in the
+  persona folder. Their findings and scores are excluded from the summary,
+  optional grouping and notifications.
+- **Unverified** covers older results, custom briefs and model-free replays.
+  You can still read them. The summary checks the standard brief, the Aegis
+  and AnkiDroid variants, improvement walkthroughs and bug reproduction.
