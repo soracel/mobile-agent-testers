@@ -46,7 +46,7 @@ Then open that persona's screenshots and report. Did it see the screen? Did it g
 
 With `-f model=codex:<model>` the Android, iOS and web testers run on [Codex CLI](https://github.com/openai/codex) and an OpenAI model instead of Claude Code. Plain `-f model=codex` uses Codex's default model.
 
-1. Add your OpenAI API key as the `OPENAI_API_KEY` secret: `gh secret set OPENAI_API_KEY`. The workflow gives it only to the agent steps, and only when the model starts with `codex`. [scripts/codex_agent.py](../scripts/codex_agent.py) then hands it to the Codex process alone, as `CODEX_API_KEY`.
+1. Choose the OpenAI option in `./setup.sh` or `.\setup.ps1`. For an already configured repo, run `gh secret set OPENAI_API_KEY -R OWNER/REPO` and paste the key when prompted. API billing is separate from local Codex sign-in with ChatGPT. The workflow gives the key to agent steps when the model starts with `codex`. [scripts/codex_agent.py](../scripts/codex_agent.py) then hands it to the Codex process alone, as `CODEX_API_KEY`.
 2. Run one persona first and leave `llm_base_url` empty:
 
 ```bash

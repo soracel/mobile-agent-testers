@@ -1,13 +1,13 @@
 ---
 name: setup
-description: Set up and run parallel AI testers for an iOS/Android app (Flutter, React Native, Expo, native, KMP, Capacitor, MAUI) - one headless Claude Code agent per iOS Simulator or Android emulator, each with a persona and a different device, on GitHub Actions, with encrypted reports.
+description: Set up and run parallel AI testers for an iOS/Android app (Flutter, React Native, Expo, native, KMP, Capacitor, MAUI) - one headless agent per iOS Simulator or Android emulator, each with a persona and a different device, on GitHub Actions, with encrypted reports.
 ---
 
 # Set up mobile agent testers
 
 Goal: the user gets a testers repo where one workflow builds their app, boots
 one phone per persona (Android emulators on Linux runners, iOS Simulators on
-macOS runners), lets a Claude Code agent use the app like a new user, and
+macOS runners), lets a tester use the app like a new user, and
 returns encrypted reports with screenshots, merged into one SUMMARY.md.
 
 Template and full docs: https://github.com/pierridotite/mobile-agent-testers
@@ -37,17 +37,23 @@ Ask where the testers should live and whether the repo can be public (see the
 rules above), point them to that section, and wait until they say the repo
 exists and its `setup.sh` (or `setup.ps1` on Windows) has finished. That
 script creates the results key pair, configures the repo, pushes the public
-key and asks them directly, in that terminal, for the Claude sign-in it needs.
-Then work in their clone of the testers repo.
+key and prompts in that terminal for a Claude subscription token, an
+Anthropic API key or an OpenAI API key. To add Codex to an existing setup, the
+user can run `gh secret set OPENAI_API_KEY -R OWNER/REPO` and paste the key at
+the prompt. GitHub Actions bills the OpenAI API account separately from local
+Codex sign-in with ChatGPT. [OpenAI billing guidance](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+Then work in the user's clone of the testers repo.
 
 Credentials rule: you never read, print, store or ask for any credential or
 private key. Never open files under `~/.mobile-agent-testers/`. If the user
 pastes a credential into the chat, do not reuse it: tell them to revoke it and to
 type the new one into the terminal prompt.
 
-Once it is set up, offer the demo first (`gh workflow run agent-testers.yml`): it tests the
-bundled Tiny Todo app, which has 11 deliberate bugs listed in
-`demo-app/BUGS.md`, so the user can see what the agents catch.
+Offer the demo command printed by setup. It tests the bundled Tiny Todo app,
+which has 11 deliberate bugs listed in `demo-app/BUGS.md`. For OpenAI-only
+setups, the demo uses `-f model=codex`. Claude remains the default when both
+providers are configured. Include the model flag on later Codex runs too.
+The flag `-f 'model=codex:<model>'` selects an explicit OpenAI model.
 
 ## 3. Point it at the user's app
 

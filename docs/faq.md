@@ -16,7 +16,7 @@ Each agent explores for 1 to 18 minutes. AnkiDroid's 10 Android agents took unde
 
 ## Do I need a Mac?
 
-No. Everything runs on GitHub's runners: Linux for Android, macOS for iOS. You need the `gh` CLI and a Claude subscription or API key, and `./setup.sh` (`.\setup.ps1` on Windows) does the rest.
+No. Everything runs on GitHub's runners: Linux for Android, macOS for iOS. Install the `gh` CLI and run `./setup.sh` (`.\setup.ps1` on Windows). Setup accepts a Claude subscription token, an Anthropic API key or an [OpenAI API key for Codex](cheaper-models.md#codex-cli-instead-of-claude-code).
 
 ## Will two runs give the same result?
 
