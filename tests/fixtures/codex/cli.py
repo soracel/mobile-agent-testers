@@ -47,8 +47,12 @@ server = subprocess.Popen([config["mcp_servers.device.command"], *config["mcp_se
 
 
 def rpc(method, **params):
+    assert server.stdin is not None and server.stdout is not None
     print(json.dumps(dict(jsonrpc="2.0", id=1, method=method, params=params)), file=server.stdin, flush=True)
-    return json.loads(server.stdout.readline())["result"]
+    line = server.stdout.readline()
+    if not line:
+        raise EOFError("Transport closed")
+    return json.loads(line)["result"]
 
 
 def emit(kind, **fields):
@@ -87,7 +91,14 @@ while True:
     emit("item.started", item=dict(call, status="in_progress"))
     if item["name"] == cli.get("stop_before"):
         sys.exit(1)
-    reply = rpc("tools/call", name=item["name"], arguments=args)
+    try:
+        reply = rpc("tools/call", name=item["name"], arguments=args)
+    except EOFError:
+        # The pinned CLI reports a closed MCP transport to the gate as a
+        # failed tool result, without a replacement observation.
+        emit("item.completed", item=dict(call, status="failed", error={"message": "Transport closed"}))
+        inputs.append(dict(type="function_call_output", call_id=item["call_id"], output="Transport closed"))
+        continue
     text, image = reply["content"]
     output = [dict(type="input_text", text=text["text"]),
               dict(type="input_image", image_url="data:image/png;base64," + image["data"])]
@@ -100,6 +111,7 @@ while True:
         time.sleep(10)
     inputs.append(dict(type="function_call_output", call_id=item["call_id"], output=output))
     emit("item.completed", item=dict(call, status="completed"))
+assert server.stdin is not None
 server.stdin.close()
 server.wait()
 if cli.get("exit_status"):

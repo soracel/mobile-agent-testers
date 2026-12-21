@@ -19,7 +19,8 @@ from local_build import check_builds, prepare_apps
 from local_devices import DeviceSelection
 from local_ios import run_ios
 from local_mission import SetupError, run_persona, summarize
-from local_tools import INTERRUPTS, check_host, defer_interrupts, probe, read_text, temporary_workspace, tool_environment
+from local_tools import (INTERRUPTS, check_host, defer_interrupts, prevent_idle_sleep, probe,
+                         read_text, temporary_workspace, tool_environment)
 
 ROOT = Path(__file__).resolve().parents[1]
 PRIVACY = """Local results stay in plaintext under runs/ (Git-ignored). No artifacts are uploaded.
@@ -139,7 +140,7 @@ def run_local(args, inputs, devices: DeviceSelection):
     print(f"Private results: runs/{run.name}/", flush=True)
     with (run / "local.log").open("wb", buffering=0) as log:
         try:
-            with temporary_workspace() as work:
+            with prevent_idle_sleep(log), temporary_workspace() as work:
                 apps = prepare_apps(args.app_dir, inputs, work, run, devices)
                 try:
                     for persona in devices.android:

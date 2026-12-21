@@ -1,5 +1,6 @@
 """Offline local runs from a trusted project through both device tools and the summary."""
 import json
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -34,6 +35,18 @@ class LocalBuilds(AndroidFixture):
         self.assertFalse((self.project / "built.apk").exists())
         self.assertFalse(Path((self.work / "copy").read_text().strip()).exists())
         self.assertFalse((self.work / "create").exists())
+
+    def test_local_run_prevents_only_idle_sleep_and_releases_on_failure(self):
+        executable(self.bin / "caffeinate", """#!/bin/sh
+test "$*" = "-i -w $PPID" || exit 1
+echo "$$" > "$HOME/awake"
+exec /bin/sleep 10
+""")
+        output = self.launch("--android-build", "/bin/sleep 1; exit 1", "--apk-path", "demo.apk", status=1)
+        self.assertIn("build failed", output)
+        self.assertTrue((self.work / "awake").exists())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.work / "awake").read_text()), 0)
 
     def test_duplicate_persona_and_missing_runtime_are_reported_before_either_build(self):
         output = self.launch("--android", "grace", "--ios", "yuki",

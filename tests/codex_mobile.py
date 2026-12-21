@@ -103,6 +103,7 @@ class LocalRun(MobileFixture):
                         CODEX_HOME=str(self.work / "login"), ANTHROPIC_API_KEY="private-other")
         (self.work / "login").mkdir()
         executable(self.bin / "uname", "#!/bin/sh\necho Darwin arm64\n")
+        executable(self.bin / "caffeinate", "#!/bin/sh\nexec /bin/sleep 120\n")
         for name in ("gh", "curl", "npm", "claude"):
             executable(self.bin / name, '#!/bin/sh\necho "$0 $*" >> "$HOME/unexpected"\nexit 1\n')
 

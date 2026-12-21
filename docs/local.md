@@ -24,6 +24,12 @@ creating a device. It runs Android personas first, then iOS personas, in
 the order listed for each platform. Each gets a fresh device and its own
 action and time limits. You can omit either platform and its app options.
 
+Keep your MacBook lid open. You can lock the screen or let the display turn
+off. During builds and persona runs, the launcher uses `caffeinate -i` to
+prevent idle system sleep. Closing the lid or putting the Mac to sleep
+manually can still interrupt a run. The launcher releases the sleep
+assertion when it exits.
+
 ## Build from one local snapshot
 
 Pair a trusted Bash command with its exact output path for each platform
@@ -131,6 +137,13 @@ account can use. A rejection before the first screen leaves no screenshots.
 Look in `<persona>/results/` for `agent-output.json`, events, errors and
 `device.log`. Its `<persona>/` subdirectory contains the screenshots and
 reports. Android also saves `actions.tsv` and screen trees.
+
+If the runner blocks an out-of-bounds gesture or a second initial screen
+request, the device never receives it. If you see `device observation lost`,
+the last gesture may already have run. The tester stops before another
+action and keeps the available evidence. Check the last screenshot and
+`runner.log` before rerunning just the affected persona.
+
 Complete Android runs with replayable actions produce `trace.json` and
 `trace.params.json`. Keep the whole directory private,
 including typed values and partial evidence after interruption.

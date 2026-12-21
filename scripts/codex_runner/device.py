@@ -32,24 +32,31 @@ def action_count(calls):
     return max(0, calls - 1)
 
 
-def allowed(platform, name, args, count, size, limit):
+def action_error(platform, name, args, count, size, limit):
+    """Return a fixed reason for rejection, or None for a permitted action."""
+    denied = "device_action"
     if count == 0:
-        return name == "screen" and args == {}
+        return None if name == "screen" and args == {} else denied
     if action_count(count) >= limit or not isinstance(args, dict):
-        return False
-    if name == "screen" or not any(t["name"] == name for t in tools(platform)):
-        return False
+        return denied
+    if name == "screen":
+        return "repeat_screen" if not args else denied
+    if not any(t["name"] == name for t in tools(platform)):
+        return denied
     if name == "scroll":
-        return args == {"direction": "down"}
+        return None if args == {"direction": "down"} else denied
     if name == "type":
-        return (args.keys() == {"text"} and isinstance(args["text"], str)
-                and len(args["text"]) <= 1000 and "\x00" not in args["text"])
+        valid = (args.keys() == {"text"} and isinstance(args["text"], str)
+                 and len(args["text"]) <= 1000 and "\x00" not in args["text"])
+        return None if valid else denied
     if name not in ("tap", "swipe"):
-        return not args
+        return None if not args else denied
     keys = ("x", "y") if name == "tap" else ("x1", "y1", "x2", "y2")
-    return args.keys() == set(keys) and all(
-        type(args[k]) is int and 0 <= args[k] < bound for k, bound in zip(keys, size * 2)
-    )
+    if args.keys() != set(keys) or any(type(args[k]) is not int for k in keys):
+        return denied
+    if any(not 0 <= args[k] < bound for k, bound in zip(keys, size * 2)):
+        return "coordinates"
+    return None
 
 
 class Device:
@@ -64,7 +71,7 @@ class Device:
         self.size = (0, 0)
 
     def call(self, name, args):
-        if not allowed(self.platform, name, args, self.count, self.size, self.limit):
+        if action_error(self.platform, name, args, self.count, self.size, self.limit):
             return {"isError": True, "content": [{"type": "text", "text": "Denied"}]}
         # This stdio server is synchronous. Any failure here terminates it, so
         # it cannot accept another action without a fresh successful capture.
@@ -80,7 +87,8 @@ class Device:
         w, h = self.size = screen["width"], screen["height"]
         actions = action_count(self.count)
         text = (f"{number}.png | {actions} actions taken | {self.limit - actions} actions left | {w}x{h} "
-                + PLATFORMS[self.platform].COORDINATES + "\n" + screen["elements"])
+                + PLATFORMS[self.platform].COORDINATES
+                + f" Use integers x=0..{w - 1}, y=0..{h - 1}.\n" + screen["elements"])
         data = (self.folder / f"{number}.png").read_bytes()
         self.state.write_text(json.dumps(dict(number=self.count, actions=action_count(self.count),
                                               text=text, size=self.size)))

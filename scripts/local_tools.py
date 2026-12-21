@@ -32,6 +32,31 @@ def temporary_workspace():
             tmp.cleanup()
 
 
+@contextmanager
+def prevent_idle_sleep(log):
+    """Keep macOS awake during a run without keeping the display on."""
+    try:
+        # Bind the assertion to this launcher even if it exits without cleanup.
+        guard = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                                 env=tool_environment(), start_new_session=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=log)
+    except OSError:
+        print("Could not prevent idle sleep. Keep the Mac awake during the run.", flush=True)
+        yield
+        return
+    print("Keep the lid open during the run. You can lock the screen.", flush=True)
+    try:
+        yield
+    finally:
+        with defer_interrupts():
+            guard.terminate()
+            try:
+                guard.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                guard.kill()
+                guard.wait()
+
+
 def android_sdk() -> Path:
     return Path(os.getenv("ANDROID_HOME") or os.getenv("ANDROID_SDK_ROOT") or
                 Path.home() / "Library/Android/sdk")

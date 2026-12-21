@@ -37,7 +37,7 @@ class LocalCheck(unittest.TestCase):
             assert executable
             (self.bin / name).symlink_to(executable)
         for name in ("adb", "emulator", "aapt2", "java", "javac", "axe", "xcodebuild",
-                     "pod", "node", "npm", "npx", "brew", "sdkmanager", "gh", "claude"):
+                     "pod", "node", "npm", "npx", "brew", "sdkmanager", "gh", "claude", "caffeinate"):
             self.tool(name)
         self.tool("uname", "-sm", "Darwin arm64")
         models = json.dumps({"models": [{"slug": "test-model", "input_modalities": ["text", "image"]}]})

@@ -20,7 +20,7 @@ from codex_runner.device import PLATFORMS  # noqa: E402
 from codex_runner.exploration import Exploration, prompt  # noqa: E402
 from codex_runner.gate import ProviderError, gate, provider_reason  # noqa: E402
 from codex_runner.limits import budgets  # noqa: E402
-from codex_runner.session import RestrictionError, require  # noqa: E402
+from codex_runner.session import DeviceError, RestrictionError, require  # noqa: E402
 
 RESULTS = Path("results")
 
@@ -58,6 +58,8 @@ def execute(args, work, env, session, server, minutes):
 def runtime_failure(code, failure, terminal):
     if code is None or isinstance(failure, (TimeoutError, socket.timeout)):
         return "timeout"
+    if isinstance(failure, DeviceError):
+        return str(failure)
     if isinstance(failure, ProviderError):
         # The gate returns a generic 400 to the CLI even for quota and auth errors.
         return failure.reason

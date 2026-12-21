@@ -15,8 +15,8 @@ import color_filter  # noqa: E402
 UDID, APP = os.environ["UDID"], os.environ.get("APP_ID", "")
 
 
-def run(*a, check=False):
-    return subprocess.run(list(a), capture_output=True, text=True, timeout=60, check=check).stdout
+def run(*a, check=False, timeout=60):
+    return subprocess.run(list(a), capture_output=True, text=True, timeout=timeout, check=check).stdout
 
 
 def walk(n, acc):
@@ -103,8 +103,16 @@ try:
         lines.append(check)
 except Exception:  # the check must never break seeing the screen
     pass
-if APP and APP not in run("xcrun", "simctl", "spawn", UDID, "launchctl", "list"):
-    lines.append("WARNING: the app is no longer running (crash or closed).")
+if APP:
+    # This optional hint must not discard a fresh PNG and accessibility tree.
+    try:
+        processes = run("xcrun", "simctl", "spawn", UDID, "launchctl", "list", check=True, timeout=3)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        processes = ""
+    if not processes.strip():
+        lines.append("WARNING: app status unavailable. Check the screenshot before acting.")
+    elif APP not in processes:
+        lines.append("WARNING: the app is no longer running (crash or closed).")
 if strict:
     print(json.dumps(dict(width=wpt, height=round(hpt), elements="\n".join(lines))))
     sys.exit()
