@@ -5,9 +5,12 @@ account.
 
 - The plugin is one skill: instructions that Claude Code follows on your
   machine.
-- The workflow runs in your own GitHub repository, on GitHub Actions, and calls
-  the Claude API with your own credentials, under GitHub's and Anthropic's
-  terms.
+- The workflow runs in your own GitHub repository on GitHub Actions. The
+  selected model provider receives the persona, brief, screenshots and visible
+  text during a run. Use test accounts and synthetic data.
+- Hosted Codex uses the repository's `OPENAI_API_KEY` secret and bills that
+  OpenAI API account separately from local Codex sign-in with ChatGPT.
+  [OpenAI billing guidance](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
 - Test results (reports, screenshots, logs, app builds) are encrypted with your
   public key before upload. Only you hold the private key.
 - Analytics hosts listed in `block_hosts` are blocked inside the test phones.

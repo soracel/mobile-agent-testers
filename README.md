@@ -40,12 +40,25 @@
 
 ```bash
 gh repo create my-testers --public --template pierridotite/mobile-agent-testers --clone
-cd my-testers && ./setup.sh           # key pair + secrets + Claude token (Windows: .\setup.ps1)
-gh workflow run agent-testers.yml     # demo: 2 Android + 2 iOS testers, ~20 min
-bash scripts/collect.sh <run id>      # decrypts reports, writes runs/<id>/SUMMARY.md
+cd my-testers
+./setup.sh                           # Windows PowerShell users run .\setup.ps1
 ```
 
-Then on your own app:
+Choose **1** for a Claude subscription token, **2** for an Anthropic API key, or
+**3** for an OpenAI API key. GitHub Actions uses OpenAI API billing separately
+from local Codex sign-in with ChatGPT. [OpenAI billing guidance](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform).
+
+Run the demo command printed by setup. It runs two Android and two iOS
+personas on the bundled app. An OpenAI-only setup supplies `-f model=codex`.
+A Claude setup uses the workflow default, including when both are configured.
+When the run finishes, use `bash scripts/collect.sh RUN_ID` to decrypt the reports.
+
+To add Codex to an already configured repo, run
+`gh secret set OPENAI_API_KEY -R OWNER/REPO` and paste the key at the prompt.
+Use `-f model=codex` to select the default Codex model or
+`-f 'model=codex:<model>'` to choose one. See the [Codex workflow inputs](docs/cheaper-models.md#codex-cli-instead-of-claude-code).
+
+Then on your own app, add the same model flag for Codex.
 
 ```bash
 gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
