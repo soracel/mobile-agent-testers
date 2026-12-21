@@ -119,10 +119,14 @@ class ResultsPipeline(unittest.TestCase):
             stale = out / "noah/results/noah/02.png"
             stale.parent.mkdir(parents=True)
             stale.write_bytes(PNG)
+            old = out / "absent/results/absent"
+            old.mkdir(parents=True)
+            (old / "findings.json").write_text('{"score":2,"issues":[]}')
             collected = run(["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
                             cwd=work, env=env)
             self.assertEqual((out / "SUMMARY.md").read_text(encoding="utf-8"), summary)
             self.assertFalse(stale.exists())
+            self.assertTrue(next((out / "absent").glob("previous.*/results/absent/findings.json")).is_file())
             self.assertEqual(next((out / "noah").glob("previous.*/results/noah/02.png")).read_bytes(), PNG)
             self.assertIn("2 completed (2 with zero findings), 2 incomplete", summary)
             for persona, (original, state) in expected.items():

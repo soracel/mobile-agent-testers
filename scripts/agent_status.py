@@ -9,7 +9,7 @@ On GitHub Actions (GITHUB_ACTIONS=true) it adds an annotation for each problem,
 shown on the run page, and one row to the job summary. Elsewhere, like in
 scripts/collect.sh, it prints one plain line.
 Usage: python3 scripts/agent_status.py <agent-output.json> <agent-errors.txt> <persona> [brief exit_code]"""
-import json, os, re, sys, tempfile
+import json, os, re, stat, sys, tempfile
 from pathlib import Path
 
 # (status, regex on the agent's final message and its stderr), first match wins
@@ -44,6 +44,9 @@ PROBLEMS = {
 
 def read(path):
     try:
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 32 * 1024 * 1024:
+            return ""
         with open(path, encoding="utf-8", errors="replace") as f:
             return f.read()
     except OSError:

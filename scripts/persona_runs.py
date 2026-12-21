@@ -7,6 +7,7 @@ import struct
 import sys
 import zlib
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Optional
 
@@ -23,11 +24,18 @@ AREAS = ("onboarding", "navigation", "copy", "layout", "feedback", "trust", "per
          "feature", "accessibility", "translation")
 
 
+class Outcome(Enum):
+    COMPLETED = "completed"
+    ZERO_FINDINGS = "completed with zero findings"
+    INCOMPLETE = "incomplete"
+    UNVERIFIED = "unverified"
+
+
 @dataclass
 class PersonaRun:
     persona: str
     process: str
-    outcome: str
+    outcome: Outcome
     reason: str = ""
     data: Optional[dict] = None
 
@@ -54,7 +62,9 @@ def regular_under(root, path):
 def read_text(root, path):
     target = regular_under(root, path)
     try:
-        return target.read_text(encoding="utf-8").strip() if target else ""
+        if target and target.stat().st_size <= 5 * 1024 * 1024:
+            return target.read_text(encoding="utf-8").strip()
+        return ""
     except (OSError, UnicodeError):
         return ""
 
@@ -106,13 +116,21 @@ def valid_png(path):
         if expected > limit:
             return False
         pos, pixels = 8, bytearray()
+        palette = False
+        previous = None
         while pos + 12 <= len(image):
             size, kind = struct.unpack_from(">I4s", image, pos)
             end = pos + 8 + size
             if end + 4 > len(image) or zlib.crc32(image[pos + 4:end]) != struct.unpack_from(">I", image, end)[0]:
                 return False
             if kind == b"IDAT":
+                if (color == 3 and not palette) or (pixels and previous != b"IDAT"):
+                    return False
                 pixels.extend(image[pos + 8:end])
+            elif kind == b"PLTE":
+                if palette or pixels or color in (0, 4) or not 0 < size <= 768 or size % 3:
+                    return False
+                palette = True
             elif kind == b"IEND":
                 if size or end + 4 != len(image):
                     return False
@@ -120,29 +138,38 @@ def valid_png(path):
                 rows = stream.decompress(pixels, expected + 1)
                 return (stream.eof and not stream.unused_data and len(rows) == expected
                         and all(f <= 4 for f in rows[::stride]))
+            elif pos != 8 and kind[:1].isupper():  # unknown critical chunk or duplicate header
+                return False
+            previous = kind
             pos = end + 4
     except (OSError, struct.error, zlib.error):
         return False
     return False
 
 
-def screenshots_match(root, folder, references, report):
+def screenshots_match(root, folder, references, report, actions):
     # Compare references with known names. Never open a path supplied by the agent.
     captures = [p for p in folder.glob("*.png") if re.fullmatch("[0-9]+", p.stem)]
+    if not captures or len(captures) < actions:
+        return False
     names: set[str] = set()
     for p in captures:
         names.update((p.stem, p.name, f"./{p.name}", f"results/{folder.name}/{p.name}"))
     references.update(re.findall(r"""[^\s\[\]()<>*'"`|,]+\.png\b""", report, re.I))
     references.update(re.findall(r"!\[[^]\n]*\]\(([^)]*)\)", report))
-    for numbers in re.findall(r"\b(?:screens?(?:hots?)?|captures?)\s*:?\s*#?"
-                              r"([0-9]+(?:\s*(?:,|and|&|[-–])\s*#?[0-9]+)*)", report, re.I):
+    plain = report.translate(str.maketrans("", "", "*_`"))
+    for numbers in re.findall(r"\b(?:screenshots?|screens?|captures?)\s*:?\s*#?"
+                              r"([0-9]+(?:\s*(?:,|and|&|[-–])\s*#?[0-9]+)*)", plain, re.I):
         for number in re.findall("[0-9]+", numbers):
             references.add(number if number in names else number.zfill(2))
+        for start, end in re.findall(r"([0-9]+)\s*[-–]\s*#?([0-9]+)", numbers):
+            if max(len(start), len(end)) > 9 or not 0 <= int(end) - int(start) < len(captures):
+                return False
+            references.update(str(i).zfill(len(start)) for i in range(int(start) + 1, int(end)))
     for label, target in re.findall(r"\[([0-9]+)\]\(([^)]*)\)", report):
         if target not in names or target.split("/")[-1] != f"{label}.png":
             return False
-    return (captures and references <= names
-            and all(valid_png(regular_under(root, p)) for p in captures))
+    return references <= names and all(valid_png(regular_under(root, p)) for p in captures)
 
 
 def heading_matches(plain, label, answer):
@@ -177,6 +204,7 @@ def check_evidence(root, folder, data, brief):
         notes.append(data["note"])
     elif "reproduced" in data:
         return "Unexpected reproduction verdict for this brief"
+    actions = 0
     if brief == IMPROVE:
         goal, actions, ideas = field(data, "goal_reached"), data.get("actions"), data.get("improvements")
         if (goal not in GOALS or type(actions) is not int or not 0 <= actions <= sys.maxsize
@@ -193,7 +221,7 @@ def check_evidence(root, folder, data, brief):
             notes.extend((idea["title"], idea["screen"], idea["why"]))
     elif "improvements" in data or "goal_reached" in data:
         return "Unexpected walkthrough findings for this brief"
-    if not screenshots_match(root, folder, references, "\n".join(notes)):
+    if not screenshots_match(root, folder, references, "\n".join(notes), actions):
         return "Missing or invalid screenshot"
     return ""
 
@@ -204,7 +232,6 @@ def read_runs(run_dir):
         if results.parent.is_symlink() or results.is_symlink() or not results.is_dir():
             continue
         persona = results.parent.name
-        mission = read_object(root, results / "mission.json")
         output = regular_under(root, results / "agent-output.json")
         errors = regular_under(root, results / "agent-errors.txt")
         status, _ = agent_status.classify(output or os.devnull, errors or os.devnull)
@@ -214,30 +241,32 @@ def read_runs(run_dir):
             for folder in sorted(results.glob("*")):
                 if not folder.is_symlink() and folder.is_dir():
                     replay = regular_under(root, folder / "replays.json")
-                    yield PersonaRun(folder.name, process, "unverified", "Replay" if replay else "Brief unknown",
+                    yield PersonaRun(folder.name, process, Outcome.UNVERIFIED, "Replay" if replay else "Brief unknown",
                                      read_object(root, folder / "findings.json"))
             continue
 
+        mission = read_object(root, marker)
         if not mission or type(mission.get("exit_code")) is not int or not 0 <= mission["exit_code"] <= 255:
-            yield PersonaRun(persona, process, "incomplete", "Invalid mission record")
+            yield PersonaRun(persona, process, Outcome.INCOMPLETE, "Invalid mission record")
             continue
         process += f" (exit {mission['exit_code']})"
         if mission.get("persona") != persona:
-            yield PersonaRun(persona, process, "incomplete", "Persona mismatch")
+            yield PersonaRun(persona, process, Outcome.INCOMPLETE, "Persona mismatch")
+            continue
+        if mission["exit_code"] or status != "finished":
+            yield PersonaRun(persona, process, Outcome.INCOMPLETE, "Agent did not finish successfully")
             continue
         folder = results / persona
         data = read_object(root, folder / "findings.json")
         brief = mission.get("brief")
         if brief not in (*STANDARD, REPRODUCE, IMPROVE):
-            yield PersonaRun(persona, process, "unverified", "Brief requirements unknown", data)
+            yield PersonaRun(persona, process, Outcome.UNVERIFIED, "Brief requirements unknown", data)
             continue
         problem = check_evidence(root, folder, data, brief)
-        if not problem and (mission["exit_code"] or status != "finished"):
-            problem = "Agent did not finish successfully"
         if problem:
-            yield PersonaRun(persona, process, "incomplete", problem)
+            yield PersonaRun(persona, process, Outcome.INCOMPLETE, problem)
         else:
             empty = (not data["issues"] and not data.get("improvements")
                      and (brief != REPRODUCE or field(data, "reproduced") == "no"))
-            outcome = "completed with zero findings" if empty else "completed"
+            outcome = Outcome.ZERO_FINDINGS if empty else Outcome.COMPLETED
             yield PersonaRun(persona, process, outcome, data=data)

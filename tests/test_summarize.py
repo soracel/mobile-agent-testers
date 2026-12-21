@@ -97,12 +97,15 @@ class PersonaRuns(unittest.TestCase):
         (self.result("damaged") / "01.png").write_bytes(PNG[:45] + b"X" + PNG[46:])
         (self.result("fake") / "01.png").write_bytes(PNG[:33] + PNG[-12:])
         (self.result("empty") / "01.png").write_bytes(b"")
+        # Valid checksums and compressed data, but the palette of this indexed PNG is missing.
+        (self.result("palette") / "01.png").write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAMAAAAoyzS7AAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="))
         issue = dict(title="Clipped", screen="Home", severity="major", screens=["01", "02"])
         folder = self.result("partial", {"score": 7, "issues": [issue]})
         (folder / "02.png").write_bytes(b"not a PNG")
         md = self.summary()
-        self.assertIn("0 completed (0 with zero findings), 6 incomplete", md)
-        self.assertEqual(md.count("Missing or invalid screenshot"), 6)
+        self.assertIn("0 completed (0 with zero findings), 7 incomplete", md)
+        self.assertEqual(md.count("Missing or invalid screenshot"), 7)
         for misleading in ("Clipped", "0 reports", "No issues", "average score"):
             self.assertNotIn(misleading, md)
 
@@ -112,6 +115,8 @@ class PersonaRuns(unittest.TestCase):
         self.result("relative", report="Opened Home. [01](../anna/01.png)")
         self.result("missing", report="See screenshots 01, 02.")
         self.result("list", report="See screenshots 01 and 02.")
+        self.result("markdown", report="See screenshot **02**.")
+        (self.result("range", report="See screenshots 01–03.") / "03.png").write_bytes(PNG)
         self.result("broken", report="I tried to log in. ![Home](missing.jpg)")
         self.result("wrong", report="Home. [02](01.png)")
         self.result("other", report="Opened Home. Screenshot 01 and results/anna/01.png")
@@ -120,7 +125,7 @@ class PersonaRuns(unittest.TestCase):
         self.result("noah", {"score": 7, "issues": [dict(issue, screens=["01.png"])]},
                     "Clipped. See results/noah/01.png.")
         md = self.summary()
-        self.assertIn("2 completed (1 with zero findings), 8 incomplete", md)
+        self.assertIn("2 completed (1 with zero findings), 10 incomplete", md)
         self.assertIn("| anna | finished (exit 0) | completed with zero findings |", md)
         self.assertIn("| noah | finished (exit 0) | completed |", md)
 
@@ -155,9 +160,26 @@ class PersonaRuns(unittest.TestCase):
         self.assertIn("| mixed | finished (exit 0) | incomplete |", md)
         self.assertNotIn("0 reports", md)
 
+    def test_oversized_files_do_not_hide_other_personas(self):
+        self.result("anna")
+        folder = self.result("large")
+        (folder / "report.md").write_text("No issues." + " " * (6 * 1024 * 1024))
+        output = self.result("large_output").parent / "agent-output.json"
+        with output.open("ab") as log:
+            log.write(b" " * (33 * 1024 * 1024))
+        self.assertIn("1 completed (1 with zero findings), 2 incomplete", self.summary())
+
+    def test_a_failed_custom_agent_cannot_share_partial_findings(self):
+        folder = self.result("custom", FINDINGS["anna"], brief="briefs/mine.md")
+        (folder.parent / "mission.json").write_text(json.dumps(
+            dict(persona="custom", brief="briefs/mine.md", exit_code=1)))
+        md = self.summary()
+        self.assertIn("| custom | finished (exit 1) | incomplete |", md)
+        self.assertNotIn("Send button", md)
+
     def test_custom_legacy_and_model_free_results_remain_readable_and_unverified(self):
         self.result("custom", FINDINGS["anna"], brief="briefs/mine.md")
-        write_run(self.root, {"legacy": FINDINGS["noah"]})
+        write_run(self.root, {"legacy": dict(FINDINGS["noah"], score=10**310)})
         replay = self.root / "replay" / "results" / "replay"
         replay.mkdir(parents=True)
         (replay / "replays.json").write_text('{"replays":[]}')
@@ -195,10 +217,11 @@ class PersonaRuns(unittest.TestCase):
         self.result("missing", dict(data, improvements=[dict(idea, title="Private", screens=["02"])]), report, brief)
         self.result("bad", dict(data, improvements=[dict(idea, impact="")]), report, brief)
         self.result("actions", dict(data, actions=True), report, brief)
+        self.result("short", dict(data, actions=19, improvements=[]), report, brief)
         self.result("conflict", dict(data, goal_reached="yes"), report, brief)
         self.result("wrong", {"score": 5, "issues": []}, report, brief)
         md = self.summary()
-        self.assertIn("1 completed (0 with zero findings), 5 incomplete", md)
+        self.assertIn("1 completed (0 with zero findings), 6 incomplete", md)
         self.assertIn("| blocked | finished (exit 0) | completed |", md)
         self.assertIn("Goal reached: yes for 0, partly for 0, no for 1", md)
         self.assertIn("Explain permissions", md)

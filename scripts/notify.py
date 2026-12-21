@@ -98,11 +98,11 @@ def main():
     url = os.environ.get("SUMMARY_WEBHOOK_URL", "").strip()
     if not url:
         return 0
-    runs = list(summarize.read_runs(sys.argv[1]))
-    findings, scores = summarize.load(sys.argv[1], runs)
+    run = summarize.CollectedRun(sys.argv[1])
+    findings, scores = summarize.load(run)
     text, line = message(findings, scores), summarize.credit(markdown=False)
-    if runs:
-        counts = summarize.run_counts(runs)
+    if run.runs:
+        counts = summarize.run_counts(run.runs)
         text = f"{counts}\n{text}" if findings else f"Agent test run: {counts}"
         text = text[:LIMIT]
     return 0 if post(url, f"{text}\n{line}" if line else text) else 1

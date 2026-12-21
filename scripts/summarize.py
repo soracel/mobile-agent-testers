@@ -14,11 +14,11 @@ The summary ends with one line that names the tool, and so do the draft issues a
 the Slack or Discord message. SUMMARY_CREDIT=0 removes it everywhere.
 Usage: python3 scripts/summarize.py <collected_run_dir>"""
 import json, math, os, re, shutil, subprocess, sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import median
 
-from persona_runs import AREAS, GOALS, IMPACTS, ORDER, RESULTS, read_runs, regular_under
+from persona_runs import AREAS, GOALS, IMPACTS, ORDER, RESULTS, Outcome, read_runs, read_text
 
 REPO = "https://github.com/pierridotite/mobile-agent-testers"
 
@@ -28,6 +28,8 @@ def credit(markdown=True):
     if os.environ.get("SUMMARY_CREDIT", "1").strip() == "0":
         return ""
     return f"Tested with [mobile-agent-testers]({REPO})." if markdown else f"Tested with mobile-agent-testers: {REPO}"
+
+
 CLASSES = ["layout and text size", "feedback and errors", "accessibility", "translation",
            "right to left", "tablet", "system bars", "copy", "visual polish", "crash",
            "likely test artefact"]
@@ -47,16 +49,23 @@ Reports (id. [persona, severity, screen] title):
 """
 
 
-def per_persona(run_dir, runs=None):
+class CollectedRun:
+    """Check screenshots once and share the same results across the summary tables."""
+    def __init__(self, run_dir):
+        self.root = Path(run_dir)
+        self.runs = list(read_runs(self.root))
+
+
+def per_persona(run_dir):
     """Only share findings that are usable for this brief, or from older formats."""
-    for run in read_runs(run_dir) if runs is None else runs:
+    for run in run_dir.runs if isinstance(run_dir, CollectedRun) else read_runs(run_dir):
         if run.data is not None:
             yield run.persona, run.data
 
 
 def number(x):
     # json.loads accepts NaN/Infinity, which would print as "nan/10" or "inf actions".
-    ok = isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    ok = (type(x) is int and abs(x) <= sys.maxsize) or (isinstance(x, float) and math.isfinite(x))
     return x if ok else None
 
 
@@ -71,9 +80,9 @@ def text(x, default=""):
     return s or default
 
 
-def load(run_dir, runs=None):
+def load(run_dir):
     findings, scores = [], []
-    for persona, data in per_persona(run_dir, runs):
+    for persona, data in per_persona(run_dir):
         if number(data.get("score")) is not None:
             scores.append(data["score"])
         issues = data.get("issues")
@@ -87,33 +96,28 @@ def load(run_dir, runs=None):
     return findings, scores
 
 
-def load_reproduction(run_dir, runs=None):
+def load_reproduction(run_dir):
     """One row per persona that answered `reproduced`, and the title of the bug report."""
     rows, title = [], ""
-    for persona, data in per_persona(run_dir, runs):
+    for persona, data in per_persona(run_dir):
         answer = str(data.get("reproduced") or "").strip().lower()
         if answer:
             evidence = data.get("evidence") if isinstance(data.get("evidence"), list) else []
             rows.append({"persona": persona, "result": answer if answer in RESULTS else "unclear",
                          "evidence": [str(e) for e in evidence], "note": str(data.get("note") or "").strip()})
-    root = Path(run_dir)
-    for b in sorted(root.glob("*/results/bug_report.md")):
-        target = regular_under(root, b)
-        if target is None:
-            continue
-        try:
-            lines = target.read_text(encoding="utf-8", errors="replace").strip().splitlines()
-        except OSError:
-            continue
-        title = lines[0].lstrip("#").strip() if lines else ""
-        break
+    root = run_dir.root if isinstance(run_dir, CollectedRun) else Path(run_dir)
+    for row in rows:
+        report = read_text(root, root / row["persona"] / "results" / "bug_report.md")
+        if report:
+            title = report.splitlines()[0].lstrip("#").strip()
+            break
     return rows, title
 
 
-def load_walkthrough(run_dir, runs=None):
+def load_walkthrough(run_dir):
     """Goal reached, actions, score and improvements of each persona that followed briefs/improve.md."""
     rows = []
-    for persona, data in per_persona(run_dir, runs):
+    for persona, data in per_persona(run_dir):
         goal = str(data.get("goal_reached") or "").strip().lower()
         ideas = []
         raw = data.get("improvements")
@@ -263,18 +267,18 @@ def cell(s):
 
 
 def run_counts(runs):
-    completed = sum(r.outcome.startswith("completed") for r in runs)
-    empty = sum(r.outcome == "completed with zero findings" for r in runs)
-    incomplete = sum(r.outcome == "incomplete" for r in runs)
-    unknown = len(runs) - completed - incomplete
-    return f"{completed} completed ({empty} with zero findings), {incomplete} incomplete, {unknown} unverified."
+    counts = Counter(r.outcome for r in runs)
+    empty = counts[Outcome.ZERO_FINDINGS]
+    completed = counts[Outcome.COMPLETED] + empty
+    return (f"{completed} completed ({empty} with zero findings), "
+            f"{counts[Outcome.INCOMPLETE]} incomplete, {counts[Outcome.UNVERIFIED]} unverified.")
 
 
 def render_runs(runs):
     lines = ["## Persona runs", "", run_counts(runs),
              "", "| Persona | Agent | Persona run | Check |", "|---|---|---|---|"]
     for r in runs:
-        lines.append(f"| {cell(r.persona)} | {r.process} | {r.outcome} | {r.reason} |")
+        lines.append(f"| {cell(r.persona)} | {r.process} | {r.outcome.value} | {r.reason} |")
     return lines + [""]
 
 
@@ -350,11 +354,11 @@ def main():
         sys.exit(__doc__)
     if hasattr(sys.stdout, "reconfigure"):   # Windows writes cp1252 by default: titles in Arabic, Turkish... need UTF-8
         sys.stdout.reconfigure(encoding="utf-8")
-    runs = list(read_runs(sys.argv[1]))
-    findings, scores = load(sys.argv[1], runs)
+    run = CollectedRun(sys.argv[1])
+    findings, scores = load(run)
     groups = group_with_claude(findings)
     print(render(findings, scores, groups or group_by_title(findings), groups is not None,
-                 load_reproduction(sys.argv[1], runs), load_walkthrough(sys.argv[1], runs), runs), end="")
+                 load_reproduction(run), load_walkthrough(run), run.runs), end="")
 
 
 if __name__ == "__main__":

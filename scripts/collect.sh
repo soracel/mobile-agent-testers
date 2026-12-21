@@ -22,6 +22,8 @@ while IFS= read -r art; do
 done <<EOF
 $ARTS
 EOF
+staging=$(mktemp -d "$OUT/.collect.XXXXXXXX")
+trap 'rm -rf -- "$staging"' EXIT
 for key in "$OUT"/enc/*/*.key.bin; do
   if [ -L "$key" ]; then
     echo "::error::refusing symlink key file: $key"; exit 1
@@ -53,15 +55,23 @@ for key in "$OUT"/enc/*/*.key.bin; do
   if [ -n "$LISTV" ] && printf '%s\n' "$LISTV" | grep -Ev '^[-d]' >/dev/null; then
     rm -f "$tgz"; echo "::error::refusing $name: the archive contains a link or special file"; exit 1
   fi
-  mkdir -p "$OUT/$name"
-  # A previous download can contain a report or screenshot missing from this archive.
-  # Keep that copy (and any local notes) outside the active results tree.
-  if [ -e "$OUT/$name/results" ] || [ -L "$OUT/$name/results" ]; then
-    previous=$(mktemp -d "$OUT/$name/previous.XXXXXXXX")
-    mv "$OUT/$name/results" "$previous/"
-  fi
-  tar xzf "$tgz" -C "$OUT/$name"
+  mkdir "$staging/$name"
+  tar xzf "$tgz" -C "$staging/$name"
   rm -f "$tgz"
+  [ -d "$staging/$name/results" ] || { echo "::error::missing results directory for $name"; exit 1; }
+done
+# Only replace results after every archive passed the checks above. Keep local notes
+# and earlier evidence separate, even for a persona absent from the new download.
+for old in "$OUT"/*; do
+  [ ! -L "$old" ] && [ -d "$old/results" ] || continue
+  [ -d "$staging/${old##*/}" ] || [ -d "$old/results/${old##*/}" ] || continue
+  previous=$(mktemp -d "$old/previous.XXXXXXXX")
+  mv "$old/results" "$previous/"
+done
+for fresh in "$staging"/*; do
+  name=${fresh##*/}
+  mkdir -p "$OUT/$name"
+  mv "$fresh/results" "$OUT/$name/"
   # no agent-output.json: no agent ran (map=robot, the map maker with no model)
   [ -f "$OUT/$name/results/agent-output.json" ] && python3 -c "" 2>/dev/null && python3 "$(dirname "$0")/agent_status.py" "$OUT/$name/results/agent-output.json" "$OUT/$name/results/agent-errors.txt" "$name" || true
 done
