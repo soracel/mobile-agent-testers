@@ -145,6 +145,15 @@ class PersonaRuns(unittest.TestCase):
         self.assertIn("| report | finished (exit 0) | incomplete |", md)
         self.assertIn("| findings | finished (exit 0) | incomplete |", md)
 
+    def test_screenshot_numbers_can_be_bracketed_or_unpadded_ranges(self):
+        folder = self.result("anna", report="See screenshots 1–3.")
+        for name in ("02.png", "03.png"):
+            (folder / name).write_bytes(PNG)
+        self.result("noah", report="See screenshot [04].")
+        md = self.summary()
+        self.assertIn("| anna | finished (exit 0) | completed with zero findings |", md)
+        self.assertIn("| noah | finished (exit 0) | incomplete |", md)
+
     def test_a_failed_agent_or_mismatched_artifact_cannot_count_as_clean(self):
         folder = self.result("failed").parent
         (folder / "agent-output.json").write_text('{"subtype":"error_max_turns"}')

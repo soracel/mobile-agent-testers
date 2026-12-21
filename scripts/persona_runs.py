@@ -155,17 +155,20 @@ def screenshots_match(root, folder, references, report, actions):
     names: set[str] = set()
     for p in captures:
         names.update((p.stem, p.name, f"./{p.name}", f"results/{folder.name}/{p.name}"))
-    references.update(re.findall(r"""[^\s\[\]()<>*'"`|,]+\.png\b""", report, re.I))
-    references.update(re.findall(r"!\[[^]\n]*\]\(([^)]*)\)", report))
-    plain = report.translate(str.maketrans("", "", "*_`"))
+    for token in re.findall(r"""[^\s\[\]()<>*'"`|,]+""", report):
+        path = re.match(r".+\.png\b", token, re.I)
+        if path:
+            references.add(path[0])
+    references.update(re.findall(r"!\[[^\[\]\n]*\]\(([^)]*)\)", report))
+    plain = report.translate(str.maketrans("", "", "*_`[]"))
     for numbers in re.findall(r"\b(?:screenshots?|screens?|captures?)\s*:?\s*#?"
                               r"([0-9]+(?:\s*(?:,|and|&|[-–])\s*#?[0-9]+)*)", plain, re.I):
-        for number in re.findall("[0-9]+", numbers):
-            references.add(number if number in names else number.zfill(2))
+        cited = set(re.findall("[0-9]+", numbers))
         for start, end in re.findall(r"([0-9]+)\s*[-–]\s*#?([0-9]+)", numbers):
             if max(len(start), len(end)) > 9 or not 0 <= int(end) - int(start) < len(captures):
                 return False
-            references.update(str(i).zfill(len(start)) for i in range(int(start) + 1, int(end)))
+            cited.update(str(i).zfill(len(start)) for i in range(int(start) + 1, int(end)))
+        references.update(n if n in names else n.zfill(2) for n in cited)
     for label, target in re.findall(r"\[([0-9]+)\]\(([^)]*)\)", report):
         if target not in names or target.split("/")[-1] != f"{label}.png":
             return False
@@ -179,7 +182,7 @@ def heading_matches(plain, label, answer):
 
 def check_evidence(root, folder, data, brief):
     report = read_text(root, folder / "report.md")
-    if not re.sub(r"!?\[[^]]*\]\([^)]*\)", "", report).strip() or "\0" in report:
+    if not re.sub(r"!?\[[^\[\]]*\]\([^)]*\)", "", report).strip() or "\0" in report:
         return "Missing or unreadable report"
     if not data or not isinstance(data.get("issues"), list):
         return "Missing or invalid findings"
