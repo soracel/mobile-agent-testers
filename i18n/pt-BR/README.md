@@ -15,9 +15,12 @@
 
 **[Exemplos](docs/examples.md)** · **[Demo do dashboard](https://pierridotite.github.io/mobile-agent-testers/)** · **[Comparação](../../docs/compare.md)** · **[Perguntas frequentes](docs/faq.md)** · **[Personas](../../personas.json)** · **[Contribuir](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · Português · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · Português · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>Parte dos agent testers baseados no ECR: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [página inicial](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,20 +28,19 @@
 
 </div>
 
-> [!TIP]
-> **Vai testar um site?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) roda testadores que interpretam personas em navegadores de desktop e de celular a partir do Claude Code, e transforma cada percurso em um teste do Playwright.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Vídeo de lançamento, 26 segundos. Primeiro, gravações de tela reais de 20 testadores com IA usando o LocalSend ao mesmo tempo: 10 emuladores de Android e 10 simuladores de iOS em 14 idiomas; cada celular mostra quantos problemas relatou, 103 no total. Depois, o mapa do dashboard com o app de demo: todas as telas, uma faixa colorida por testador, um bug que vira teste e um caminho repetido sem modelo. Abre o vídeo com som." width="100%"></a><br>
 <sub>Os celulares são gravações de tela reais da execução no LocalSend; o mapa é o dashboard com o <a href="../../demo-app/">app de demo</a>. <a href="../../assets/launch-video.mp4">Vídeo com som (MP4)</a> · <a href="../../assets/localsend-20.mp4">Os 20 celulares, gravação completa</a> · <a href="../../docs/runs/localsend-20.md">A execução, aparelho por aparelho</a></sub></p>
 
-Nenhum script de teste para escrever. Cada testador é um agente do Claude Code com seu próprio simulador de iOS
+**Em resumo.** Nenhum script de teste para escrever. Cada testador é um agente do Claude Code com seu próprio simulador de iOS
 ou emulador de Android no GitHub Actions. Ele interpreta uma persona (iPhone SE em sueco com o maior tamanho de
 texto, Pixel 7 a 200%, iPad em alemão, árabe da direita para a esquerda...), usa o seu app como um usuário novo (ou percorre a função que você indicar) e
 escreve um relatório de bugs com capturas de tela. Flutter, React Native, Expo, Kotlin e Swift nativos, Kotlin
 Multiplatform, Capacitor e .NET MAUI.
 
-Os runners do GitHub são gratuitos para repositórios públicos. Você paga só o modelo, com sua assinatura do
-Claude ou chave de API: de US$ 0,15 a US$ 0,55 por celular [nestas execuções](../../docs/runs/).
+**O que não é.** Não substitui os testes E2E de pagamento, login ou integridade de dados: execuções de agentes não são determinísticas e um achado pode estar errado, então mantenha-as sem bloquear. Não garante cobertura, não testa desempenho nem segurança do seu app e não dispensa manutenção: briefs e traces guardados acompanham o seu app. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **Vai testar um site?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) roda testadores que interpretam personas em navegadores de desktop e de celular a partir do Claude Code, e transforma cada percurso em um teste do Playwright.
 
 ## Começo rápido
 
@@ -71,6 +73,31 @@ Todos os parâmetros (build, briefs, reproduzir um bug, modelos mais baratos, ar
 O app de demo tem [11 bugs colocados de propósito](../../demo-app/BUGS.md). Em [uma execução](../../docs/runs/), os 4 testadores da demo encontraram 9 deles (de 2 a 7 minutos por agente, cerca de 21 minutos no total, builds incluídos), além de problemas reais que ninguém colocou (um botão debaixo da barra de navegação do Android, dados que não ficam salvos depois de reabrir). Uso do modelo: US$ 0,87 para os 4.
 
 </details>
+
+## Custo, tempo e limites
+
+Medido nos 30 agentes Sonnet das duas maiores execuções publicadas ([LocalSend](../../docs/runs/localsend-20.md), [AnkiDroid](../../docs/runs/ankidroid-10.md)), contando todos os agentes:
+
+- **Uso do modelo por celular:** mediana US$ 0,27, percentil 90 US$ 0,48, máximo US$ 0,56. Desde os cortes de cache e de ferramentas de dezembro, os mesmos agentes do LocalSend custam US$ 0,14 cada ([página de custos](../../docs/runs/cost-2026-12.md)). Numa assinatura do Claude, isso conta no uso do seu plano.
+- **Tempo de agente por celular:** mediana 4 minutos, percentil 90 8 minutos, mais o build e a inicialização de cada aparelho. Os runners do GitHub são gratuitos para repos públicos; num repo privado, os minutos de macOS contam dez vezes.
+- **Regras de parada:** no máximo 400 turnos por agente, 120 minutos por job, e os hosts de `block_hosts` bloqueados dentro do celular.
+- **Execuções repetidas:** as mesmas 10 personas, rodadas duas vezes, custaram US$ 2,19 e US$ 2,08; os caminhos guardados, repetidos em um build sem mudanças, deram o que tinham gravado 137 vezes em 140; relatórios que vieram da configuração do teste e não do app: 4 de 103 no LocalSend, 17 de 83 no AnkiDroid. Se duas execuções encontram os mesmos bugs ainda não foi medido. Cada número com sua execução: [o registro de confiabilidade](../../docs/reliability.md) (em inglês).
+
+O que mais quebra, e como cada caso aparece na página da execução em vez de passar em silêncio: [docs/failure-modes.md](../../docs/failure-modes.md). Reproduzir o caminho de um agente é experimental: 4 de 10 passaram de primeira no LocalSend e 0 de 10 no AnkiDroid, onde uma tela que só aparece na primeira abertura os interrompe.
+
+## Segurança e dados
+
+O app em teste é tratado como não confiável. Cada agente só pode usar as ferramentas do seu brief (`adb` no seu próprio emulador descartável, um script de captura de tela, um script de digitação) e gravar em `results/`. Relatórios, capturas e traces são criptografados no runner com a sua chave pública; o log público mostra apenas contagens e status. Não há servidor e nada é adicionado ao seu app. Componentes e fronteiras de confiança: [docs/architecture.md](../../docs/architecture.md). Para relatar uma vulnerabilidade: [SECURITY.md](../../SECURITY.md).
+
+A ferramenta testa a si mesma: 421 testes offline em Python 3.9 e 3.13 a cada push, cerca de 90 sobre essas fronteiras (links simbólicos e `..` em arquivos compactados, entidades XML, segredos fora da linha de comando, as ferramentas permitidas aos agentes). [docs/self-tests.md](../../docs/self-tests.md)
+
+## Como adotar
+
+1. **Na sombra:** rode à mão ou agendado num build de release, fora do seu pipeline. Leia os relatórios e decida se valem o custo.
+2. **Triagem:** fique com as personas que acharam problemas reais, escreva um brief para as funções principais e transforme os achados confirmados em issues ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **Compilar e reproduzir** (Android, experimental): um bug que vale guardar vira um fluxo do [Maestro](https://maestro.dev) que roda sem modelo ([docs/replay.md](../../docs/replay.md)).
+
+Versões suportadas (Python, níveis de API do emulador, iOS, Xcode, Maestro, Playwright, Claude Code) e como atualizar: [docs/support.md](../../docs/support.md). Para remover, apague o repo e os segredos dele; relatórios, achados e fluxos compilados continuam legíveis sem a ferramenta ([custo de saída](../../docs/support.md#exit-cost)).
 
 ## O que ele faz
 
@@ -110,8 +137,12 @@ Um tester que encontra um bug seguiu um percurso que nenhum script teria escrito
 
 Os traces seguem o Explore-Compile-Replay (ECR), meu formato aberto que compila o percurso de um agente num fluxo do [Maestro](https://maestro.dev). Só Android por enquanto. O ECR tem seu próprio repositório e um artigo, medido no LocalSend com traces gravados por estes testers: nenhuma regressão injetada terminou verde, e um reparo de um só passo foi aceito para 25 dos 26 traces quebrados por um texto reescrito.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="Abrir o Explore-Compile-Replay no GitHub: a especificação e o artigo por trás de cada replay" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">Ler o artigo</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">Citar (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Citar (BibTeX)</a></sub>
+</p>
 
 ## Execuções reais
 
@@ -129,6 +160,8 @@ Execuções reais em apps de código aberto, sem nada plantado. No [LocalSend](h
 </details>
 
 No LocalSend, 34 dos 46 bugs não tinham nada a ver com tamanho de texto nem com acessibilidade: fluxos quebrados, falhas silenciosas, traduções faltando, layouts de tablet. Capturas de tela, cada bug encontrado e os comandos para rodar de novo: [docs/examples.pt-BR.md](docs/examples.md).
+
+**Testou o seu próprio app?** [Adicione-o a esta lista](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): o app, os celulares, o que os agentes encontraram e um link público (sua execução, ou a issue que você abriu no repositório do app). Apps com um bug reportado aos autores vêm primeiro. Depois de listado, coloque [o selo](../../docs/share.md#the-badge) no seu README.
 
 ## Contribuir
 

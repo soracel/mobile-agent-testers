@@ -54,6 +54,26 @@ def key_file():
     return os.path.join(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir(), f"web-browser-{PORT}.key")
 
 
+def write_key_file(path, key):
+    """Write the browser key to a new owner-only file, refusing symlinks and stale loose permissions."""
+    if os.path.islink(path):
+        raise OSError("refusing to write browser key through symlink")
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, 0o600)
+    except Exception:
+        os.close(fd)
+        raise
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key)
+
+
 def call(do, *args, timeout=90):
     """One command to the running browser, its JSON answer back."""
     body = json.dumps({"do": do, "args": list(args)}).encode()
@@ -353,9 +373,7 @@ def serve():
     with sync_playwright() as pw:
         b, done, key = Browser(pw, os.environ), [], secrets.token_hex(16)
         server.RequestHandlerClass = handler(b, key, done)
-        fd = os.open(key_file(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as f:
-            f.write(key)
+        write_key_file(key_file(), key)
         print(f"browser ready: {b.engine}, port {PORT}", flush=True)
         while not done:
             server.handle_request()

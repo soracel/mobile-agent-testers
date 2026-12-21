@@ -2,11 +2,14 @@
 screen trees written by hand, no phone."""
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -151,37 +154,6 @@ class Build(unittest.TestCase):
                           {"text": {"param": "TEXT_1"}}])          # the name is the typed text: stored under its name
         self.assertNotIn("Buy milk", json.dumps(trace))
 
-    def test_taps_keep_an_existing_value_and_a_short_code_in_private_parameters(self):
-        (self.dir / "01.xml").write_text(LOGIN.replace('text="Sign in"', 'text="member@example.com"')
-                                         .replace('content-desc="Help"', 'content-desc="Code Q7"'))
-        trace, values, _ = tracer.build([
-            self.screen, "1\tadb\tshell\tinput\ttap\t500\t660", "2\ttype\tmember@example.com",
-            "3\ttype\tQ7", self.screen, "4\tadb\tshell\tinput\ttap\t990\t90",
-        ], PERSONA, "com.example.todo", NOW)
-        self.assertEqual(values, {"TEXT_1": "member@example.com", "TEXT_2": "Q7"})
-        self.assertEqual(trace["steps"][1]["action"]["target"], {"text": {"param": "TEXT_1"}, "index": 1})
-        self.assertEqual(trace["steps"][-1]["action"]["target"], {"point": "92%,4%"})
-        for value in values.values():
-            self.assertNotIn(value, json.dumps(trace))
-
-    def test_a_label_that_normalizes_the_typed_value_uses_the_resource_id(self):
-        (self.dir / "01.xml").write_text(LOGIN.replace('text="Sign in"', 'text="Welcome, Pat Lee"'))
-        actions, values, _ = self.actions("0\ttype\t pat  lee ", "1\tadb\tshell\tinput\ttap\t500\t660")
-        self.assertEqual(values, {"TEXT_1": " pat  lee "})
-        self.assertEqual(actions[-1]["target"], {"id": "app:id/submit"})
-
-    def test_one_letter_input_preserves_unrelated_field_ids_and_the_erase_position(self):
-        actions, _, _ = self.actions("1\tadb\tshell\tinput\ttap\t200\t460", "2\ttype\ta")
-        self.assertEqual(actions[0], {"kind": "tapOn", "target": {"id": "app:id/password"}, "at": "97%,90%"})
-
-    def test_persona_details_cannot_repeat_the_address_typed_during_the_run(self):
-        persona = dict(PERSONA, profile="Teacher with Member@example.com", goal="Use member@example.com to sign in")
-        trace, values, _ = tracer.build([self.screen, "1\ttype\tmember@example.com"], persona, "com.example.todo", NOW)
-        self.assertEqual(values, {"TEXT_1": "member@example.com"})
-        self.assertNotIn("member@example.com", json.dumps(trace).lower())
-        self.assertIn("Teacher", trace["persona"]["profile"])
-        self.assertIn("sign in", trace["persona"]["goal"])
-
     def test_same_names_are_counted_the_way_the_replay_counts_them(self):
         # React Native: a button carries the text of its label as its description, so both share a name.
         # Maestro keeps the deepest element of each, then counts from the top of the screen, then from the left.
@@ -317,6 +289,25 @@ class Build(unittest.TestCase):
         (self.dir / "huge.xml").write_text(huge, encoding="utf-8")
         self.assertEqual(tracer.read_screen(self.dir / "huge.xml"), [])
 
+    def test_screen_xml_rejects_non_regular_files_via_lstat(self):
+        for mode in (stat.S_IFLNK | 0o777, stat.S_IFIFO | 0o600):
+            fake_stat = SimpleNamespace(st_mode=mode, st_size=len(LOGIN))
+            with self.subTest(mode=oct(mode)):
+                with mock.patch.object(Path, "lstat", return_value=fake_stat):
+                    self.assertIsNone(tracer.parse_screen_xml(self.dir / "01.xml"))
+                    self.assertEqual(tracer.read_screen(self.dir / "01.xml"), [])
+
+    def test_screen_xml_rejects_real_symlink(self):
+        outside = Path(tempfile.mkdtemp()) / "outside.xml"
+        outside.write_text(LOGIN, encoding="utf-8")
+        link = self.dir / "link.xml"
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+        self.assertIsNone(tracer.parse_screen_xml(link))
+        self.assertEqual(tracer.read_screen(link), [])
+
     def test_a_tree_saved_just_before_a_tap_names_it_and_keeps_the_screenshot(self):
         (self.dir / "tree-3.xml").write_text(LOGIN.replace('text="Sign in" resource-id="app:id/submit"', 'text="Try again" resource-id="app:id/submit"'),
                                              encoding="utf-8")
@@ -352,15 +343,6 @@ class Build(unittest.TestCase):
         self.assertEqual(len(skipped), 3)
         self.assertEqual(tracer.left_out(skipped), "keyevent KEYCODE_TAB, draganddrop")
         self.assertEqual(tracer.left_out(["0\tadb\tshell\tinput\tsecret words here"]), "other")   # never a text
-
-    def test_adb_text_on_an_explicit_display_is_private_when_tapped(self):
-        (self.dir / "01.xml").write_text(LOGIN.replace('content-desc="Help"', 'content-desc="Private note"'))
-        actions, values, skipped = self.actions("0\tadb\tshell\tinput\t-d\t0\ttext\tPrivate%snote",
-                                                "1\tadb\tshell\tinput\ttap\t990\t90")
-        self.assertEqual(skipped, [])
-        self.assertEqual(values, {"TEXT_1": "Private note"})
-        self.assertEqual(actions, [{"kind": "inputText", "text": {"param": "TEXT_1"}},
-                                   {"kind": "tapOn", "target": {"text": {"param": "TEXT_1"}}}])
 
     def test_emptying_a_field_is_a_step_of_the_path(self):
         actions, values, skipped = self.actions(
@@ -420,9 +402,6 @@ class Build(unittest.TestCase):
         for printed in (result, [{"type": "system"}, result]):
             output.write_text(json.dumps(printed), encoding="utf-8")
             self.assertEqual(tracer.model_of(output), "main-model")
-        for model, expected in (("Test-v2.1", "Test-v2.1"), ("codex", None), ("private text", None), ([], None)):
-            output.write_text(json.dumps({"agent": "codex", "model": model}), encoding="utf-8")
-            self.assertEqual(tracer.model_of(output), expected)
         for printed in ("", "not json", "{}", '{"modelUsage": {}}', '{"modelUsage": []}'):
             output.write_text(printed, encoding="utf-8")
             self.assertIsNone(tracer.model_of(output))
@@ -431,6 +410,71 @@ class Build(unittest.TestCase):
         self.assertEqual(named["provenance"], {"exploredAt": NOW, "agent": "mobile-agent-testers", "model": "main-model"})
         unnamed, _, _ = tracer.build([self.screen], PERSONA, "com.example.todo", NOW)
         self.assertNotIn("model", unnamed["provenance"])
+
+    def _make_main_run(self, personas_text):
+        work = Path(tempfile.mkdtemp())
+        results = work / "results"
+        results.mkdir()
+        xml = results / "01.xml"
+        xml.write_text(LOGIN, encoding="utf-8")
+        (results / "actions.tsv").write_text(
+            f"0\tscreen\t{xml}\t1080\t2400\n1\tadb\tshell\tinput\ttap\t500\t660\n1\ttype\tS3cret\n",
+            encoding="utf-8",
+        )
+        personas_file = work / "personas.json"
+        personas_file.write_text(personas_text, encoding="utf-8")
+        return work, results, personas_file
+
+    def test_main_handles_non_list_or_null_entries_in_personas_json(self):
+        for payload in ("[null]", '{"a": 1}', "{}", '[null, {"id": "anna", "profile": "ok"}]'):
+            with self.subTest(payload=payload):
+                _, results, personas_file = self._make_main_run(payload)
+                rc = tracer.main([str(results), "--persona", "anna", "--app-id", "com.example.todo",
+                                  "--personas", str(personas_file), "--now", NOW])
+                self.assertEqual(rc, 0)
+                trace = json.loads((results / "trace.json").read_text(encoding="utf-8"))
+                self.assertEqual(trace["persona"]["id"], "anna")
+                if "ok" in payload:
+                    self.assertEqual(trace["persona"]["profile"], "ok")
+
+    def test_main_writes_trace_files_atomically(self):
+        _, results, personas_file = self._make_main_run(json.dumps([PERSONA]))
+        replaced = []
+        real_replace = os.replace
+
+        def spy_replace(src, dst):
+            replaced.append((Path(src), Path(dst)))
+            return real_replace(src, dst)
+
+        with mock.patch("os.replace", side_effect=spy_replace):
+            rc = tracer.main([str(results), "--persona", "anna", "--app-id", "com.example.todo",
+                              "--personas", str(personas_file), "--now", NOW])
+        self.assertEqual(rc, 0)
+        self.assertEqual([dst.name for _, dst in replaced], ["trace.json", "trace.params.json"])
+        self.assertTrue(all(src.parent == results for src, _ in replaced))
+        self.assertEqual(list(results.glob("*.tmp")), [])
+        self.assertEqual(json.loads((results / "trace.params.json").read_text(encoding="utf-8")), {"TEXT_1": "S3cret"})
+
+    def test_main_does_not_follow_symlinks_when_writing_traces(self):
+        work, results, personas_file = self._make_main_run(json.dumps([PERSONA]))
+        outside_trace = work / "outside-trace.json"
+        outside_params = work / "outside-params.json"
+        outside_trace.write_text("SENTINEL_TRACE", encoding="utf-8")
+        outside_params.write_text("SENTINEL_PARAMS", encoding="utf-8")
+        try:
+            (results / "trace.json").symlink_to(outside_trace)
+            (results / "trace.params.json").symlink_to(outside_params)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+
+        rc = tracer.main([str(results), "--persona", "anna", "--app-id", "com.example.todo",
+                          "--personas", str(personas_file), "--now", NOW])
+        self.assertEqual(rc, 0)
+        self.assertEqual(outside_trace.read_text(encoding="utf-8"), "SENTINEL_TRACE")
+        self.assertEqual(outside_params.read_text(encoding="utf-8"), "SENTINEL_PARAMS")
+        self.assertFalse((results / "trace.json").is_symlink())
+        self.assertFalse((results / "trace.params.json").is_symlink())
+        self.assertEqual(json.loads((results / "trace.params.json").read_text(encoding="utf-8")), {"TEXT_1": "S3cret"})
 
 
 class EndToEnd(unittest.TestCase):

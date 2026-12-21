@@ -28,13 +28,16 @@ Prints one public line of counts: the logs of a public repo never name a screen.
 """
 import argparse
 import json
+import os
+import re
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "android"))
 from dashboard import similarity  # noqa: E402
-from map_stats import read, sig  # noqa: E402
+from map_stats import read, screen_xml, sig  # noqa: E402
 
 SAME = 0.6
 
@@ -42,69 +45,134 @@ SAME = 0.6
 def robot_screens(results):
     """Each screen of a robot map: name, path, signature (from the first saved tree that gives one)."""
     results = Path(results)
-    found = (read(results / "findings.json") or {}).get("screens_found", [])
+    findings = read(results / "findings.json")
+    found = findings.get("screens_found") if isinstance(findings, dict) else None
     screens = []
-    for f in found:
+    for f in found if isinstance(found, list) else []:
+        if not isinstance(f, dict):
+            continue
         signature = set()
-        for where in f.get("screens", []):
-            signature = sig(results / f"{where}.xml")
+        where_list = f.get("screens")
+        for where in where_list if isinstance(where_list, list) else []:
+            signature = sig(screen_xml(results, where))
             if signature:
                 break
         screens.append({"name": f.get("name"), "path": f.get("path"), "signature": sorted(signature)})
     return screens
 
 
+def _write_text_atomic(path, text):
+    path = Path(path)
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as f:
+            tmp_name = f.name
+            f.write(text)
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def save(results, app_id, out):
     kept = {"app_id": app_id, "made_by": "scripts/android/crawl.py", "screens": robot_screens(results)}
     Path(out).parent.mkdir(parents=True, exist_ok=True)
-    Path(out).write_text(json.dumps(kept, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_text_atomic(out, json.dumps(kept, indent=1, ensure_ascii=False) + "\n")
     return kept
+
+
+def _screen_sig(screen):
+    raw = screen.get("signature")
+    return {k for k in raw if isinstance(k, str)} if isinstance(raw, list) else set()
+
+
+def _screen_title(screen):
+    name = screen.get("name")
+    return name.strip() if isinstance(name, str) else ""
 
 
 def compare(kept, now):
     """Changes between the screens of a kept map and of a new one (lists of {name, path, signature})."""
-    left = list(range(len(kept)))
+    kept_screens = [s for s in kept if isinstance(s, dict)]
+    now_screens = [s for s in now if isinstance(s, dict)]
+    left = list(range(len(kept_screens)))
     out = {"new": [], "changed": [], "not_reached": [], "same": 0}
-    for screen in now:
-        mine = set(screen["signature"])
+    for screen in now_screens:
+        mine = _screen_sig(screen)
+        my_title = _screen_title(screen)
         best, score = None, 0.0
         for i in left:
-            theirs = set(kept[i]["signature"])
+            theirs = _screen_sig(kept_screens[i])
             s = similarity(mine, theirs)
-            # the same title and one control in common, or no control on either (a text page): the same
+            # the same non-empty title and one control in common, or no control on either (a text page): the same
             # screen with a few controls changed, even when that is over 40% of a small screen
-            if screen["name"] == kept[i]["name"] and (mine & theirs or not (mine or theirs)):
+            if my_title and my_title == _screen_title(kept_screens[i]) and (mine & theirs or not (mine or theirs)):
                 s = max(s, SAME)
             if s > score:
                 best, score = i, s
         if best is None or score < SAME:
-            out["new"].append({"name": screen["name"], "path": screen["path"]})
+            out["new"].append({"name": screen.get("name"), "path": screen.get("path")})
             continue
         left.remove(best)
-        was = set(kept[best]["signature"])
+        was = _screen_sig(kept_screens[best])
         if was == mine:
             out["same"] += 1
         else:
-            out["changed"].append({"name": screen["name"], "was": kept[best]["name"], "path": screen["path"],
+            out["changed"].append({"name": screen.get("name"), "was": kept_screens[best].get("name"),
+                                   "path": screen.get("path"),
                                    "added": sorted(mine - was), "gone": sorted(was - mine)})
-    out["not_reached"] = [{"name": kept[i]["name"], "path": kept[i]["path"]} for i in left]
+    out["not_reached"] = [{"name": kept_screens[i].get("name"), "path": kept_screens[i].get("path")} for i in left]
     return out
+
+
+def _md_text(value):
+    text = re.sub(r"[\r\n\v\f\x85\u2028\u2029]+", " ", str(value))
+    for ch, rep in (
+        ("\\", "\\\\"),
+        ("<", "&lt;"),
+        (">", "&gt;"),
+        ("*", "\\*"),
+        ("`", "\\`"),
+        ("[", "\\["),
+        ("]", "\\]"),
+    ):
+        text = text.replace(ch, rep)
+    return text
+
+
+def _md_path(value):
+    text = re.sub(r"[\r\n\v\f\x85\u2028\u2029]+", " ", str(value))
+    return " > ".join(_md_text(part) for part in text.split(" > "))
 
 
 def words(changes):
     def control(key):
-        kind, _, value = key.partition(":")
+        raw = str(key)
+        kind, _, value = raw.partition(":")
         if kind == "label":
-            return f'"{value}"'
+            return f'"{_md_text(value)}"'
         if kind == "field" and value.isdigit():
             return f"field {int(value) + 1}"
-        return f"id {value}" if kind == "id" else key
+        return f"id {_md_text(value)}" if kind == "id" else _md_text(raw)
 
     lines = ["# What changed since the kept map", "",
              f"{len(changes['new'])} new screens, {len(changes['changed'])} changed, "
              f"{changes['same']} unchanged, {len(changes['not_reached'])} not reached this time.", ""]
     if changes["new"]:
-        lines += ["## New screens", ""] + [f"- **{s['name']}**: from {s['path']}" for s in changes["new"]] + [""]
+        lines += ["## New screens", ""] + [
+            f"- **{_md_text(s['name'])}**: from {_md_path(s['path'])}" for s in changes["new"]
+        ] + [""]
     if changes["changed"]:
         lines += ["## Changed screens", ""]
         for s in changes["changed"]:
@@ -113,13 +181,15 @@ def words(changes):
                 parts.append("added " + ", ".join(control(k) for k in s["added"]))
             if s["gone"]:
                 parts.append("gone " + ", ".join(control(k) for k in s["gone"]))
-            lines.append(f"- **{s['name']}** (from {s['path']}): {'; '.join(parts)}")
+            lines.append(f"- **{_md_text(s['name'])}** (from {_md_path(s['path'])}): {'; '.join(parts)}")
         lines.append("")
     if changes["not_reached"]:
         lines += ["## Not reached this time", "",
                   "The robot did not get to these screens of the kept map: they may be gone, the way to them "
                   "may have changed, or the robot ran out of budget.", ""]
-        lines += [f"- **{s['name']}**: was reached from {s['path']}" for s in changes["not_reached"]] + [""]
+        lines += [
+            f"- **{_md_text(s['name'])}**: was reached from {_md_path(s['path'])}" for s in changes["not_reached"]
+        ] + [""]
     return "\n".join(lines)
 
 
@@ -161,8 +231,8 @@ def main(argv=None):
         return 0
     changes = compare(kept["screens"], robot_screens(args.results))
     results = Path(args.results)
-    (results / "changes.json").write_text(json.dumps(changes, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (results / "changes.md").write_text(words(changes), encoding="utf-8")
+    _write_text_atomic(results / "changes.json", json.dumps(changes, indent=2, ensure_ascii=False) + "\n")
+    _write_text_atomic(results / "changes.md", words(changes))
     print(f"changes: {len(changes['new'])} new screens, {len(changes['changed'])} changed, {changes['same']} unchanged, "
           f"{len(changes['not_reached'])} not reached")
     return 0

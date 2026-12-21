@@ -4,7 +4,7 @@ Saves <dir>/<NN>.png at HALF size (cheaper to read) and prints each element
 with its centre in REAL screen pixels, ready for `adb shell input tap X Y`.
 Also prints crashes logged since the previous call, and an accessibility check
 (controls with no name, touch targets under 48 dp) when the screen fails it."""
-import io, json, os, re, subprocess, sys
+import io, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -14,12 +14,9 @@ import color_filter  # noqa: E402
 import ecr_trace  # noqa: E402
 
 
-def adb_bytes(*a) -> bytes:
-    return subprocess.run(["adb", *a], capture_output=True, timeout=60).stdout
-
-
-def adb(*a) -> str:
-    return adb_bytes(*a).decode("utf-8", "replace")
+def adb(*a, raw=False):
+    r = subprocess.run(["adb", *a], capture_output=True, timeout=60)
+    return r.stdout if raw else r.stdout.decode("utf-8", "replace")
 
 
 def parse_tree(xml):
@@ -46,7 +43,7 @@ def elements(root, w, h):
         if x2 <= x1 or y2 <= y1:
             continue
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
-        if not (0 <= cx < w and 0 <= cy < h):
+        if not (0 <= cx <= w and 0 <= cy <= h):
             continue
         kind = "field" if edit else ("button" if n.get("clickable") == "true" else "text")
         out.append(f'- {kind} "{(text or desc)[:70]}" centre=({cx},{cy})')
@@ -58,24 +55,17 @@ def main(argv=None):
 
     args = sys.argv[1:] if argv is None else argv
     out, nn = Path(args[0]), args[1]
-    strict = "--json" in args[2:]
     out.mkdir(parents=True, exist_ok=True)
-    png = adb_bytes("exec-out", "screencap", "-p")
+    png = adb("exec-out", "screencap", "-p", raw=True)
     png = png[png.find(b"\x89PNG"):] if b"\x89PNG" in png else png  # foldables print a warning first
     img = color_filter.apply(Image.open(io.BytesIO(png)).convert("RGB"))
     w, h = img.size
     img.resize((w // 2, h // 2)).save(out / f"{nn}.png")
-    lines = []
-    if not strict:
-        print(f"screenshot: {out}/{nn}.png (screen {w}x{h}; image is half size: multiply positions read on it by 2)")
+    print(f"screenshot: {out}/{nn}.png (screen {w}x{h}; image is half size: multiply positions read on it by 2)")
     # Out of the shared storage: the app could show it in a file picker, and a path that picks it would not replay
-    if strict:  # A failed dump must never reuse the previous screen.
-        subprocess.run(["adb", "shell", "rm", "-f", "/data/local/tmp/ui.xml"], check=True, timeout=10)
     adb("shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
     xml = adb("exec-out", "cat", "/data/local/tmp/ui.xml")
     root, saved_xml = parse_tree(xml)
-    if root is None and strict:
-        raise ValueError("missing screen tree")
     if root is None:
         root = ET.Element("hierarchy")
     try:  # kept for scripts/ecr_trace.py, which turns the taps of this run into a replayable trace
@@ -85,9 +75,9 @@ def main(argv=None):
             with open(log, "a", encoding="utf-8") as f:
                 f.write(f"0\tscreen\t{out / (nn + '.xml')}\t{w}\t{h}\n")
     except Exception:  # noting the screen must never break seeing it
-        if strict:
-            raise
-    lines.extend(elements(root, w, h))
+        pass
+    for line in elements(root, w, h):
+        print(line)
     try:
         memo = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "density_dpi"
         if not memo.exists():
@@ -95,19 +85,14 @@ def main(argv=None):
             memo.write_text(dpi[-1] if dpi else "160")  # last one = override, if any
         check = a11y.android(root, int(memo.read_text()), w, h)
         if check:
-            lines.append(check)
+            print(check)
     except Exception:  # the check must never break seeing the screen
         pass
     crash = adb("logcat", "-d", "-b", "crash") + adb("logcat", "-d", "AndroidRuntime:E", "ReactNativeJS:E", "*:S")
     adb("logcat", "-c")
-    errors = [x for x in crash.splitlines() if x.strip() and not x.startswith("-----")]
-    if errors:
-        lines.append("ERRORS SINCE LAST SCREENSHOT:\n" + "\n".join(errors[-15:]))
-    if strict:
-        print(json.dumps(dict(width=w, height=h, elements="\n".join(lines))))
-    else:
-        for line in lines:
-            print(line)
+    lines = [x for x in crash.splitlines() if x.strip() and not x.startswith("-----")]
+    if lines:
+        print("ERRORS SINCE LAST SCREENSHOT:\n" + "\n".join(lines[-15:]))
 
 
 if __name__ == "__main__":

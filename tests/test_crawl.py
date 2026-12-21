@@ -182,6 +182,29 @@ class CrawlTest(unittest.TestCase):
             self.assertFalse(crawl.dangerous(named(label)), label)
         self.assertTrue(crawl.dangerous(named("", "btn_delete")))
 
+    def test_dangerous_camelcase_resource_ids(self):
+        named = lambda rid: {"label": "", "id": rid}
+        for rid in (
+            "com.example.app:id/btnDelete",
+            "com.example.app:id/actionLogOut",
+            "com.example.app:id/signOutBtn",
+            "com.example.app:id/payNow",
+            "btnDelete",
+            "actionLogOut",
+            "signOutBtn",
+            "payNow",
+        ):
+            self.assertTrue(crawl.dangerous(named(rid)), rid)
+        for rid in (
+            "com.example.app:id/btnDetails",
+            "com.example.app:id/btnPlay",
+            "com.example.app:id/layoutContainer",
+            "btnDetails",
+            "btnPlay",
+            "layoutContainer",
+        ):
+            self.assertFalse(crawl.dangerous(named(rid)), rid)
+
     def test_typed_text_does_not_change_the_screen(self):
         shop = FakeShop()
         _, before_fields, before = (None, *crawl.read_view(shop.xml())[1:])

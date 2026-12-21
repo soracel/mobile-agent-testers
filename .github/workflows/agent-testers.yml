@@ -1,5 +1,5 @@
 # One click: build the app for Android and iOS, then give one emulator or
-# simulator to each persona, each driven by the selected agent CLI.
+# simulator to each persona, each driven by a headless Claude Code agent.
 # Everything readable (build logs, screenshots, reports) is encrypted with
 # results_public.pem before upload, because logs of a public repo are public.
 # Decrypt on your machine with: bash scripts/collect.sh <run id>
@@ -57,7 +57,7 @@ on:
         description: "Bug to reproduce instead of exploring: an issue (owner/repo#123 or its URL) or the steps as text. Agents follow it: read it first"
         default: ""
       model:
-        description: "Model: sonnet, opus, haiku, a full Claude ID or a provider model with llm_base_url. codex:<model-id> for mobile tests"
+        description: "Model: sonnet, opus, haiku (cheapest) or a full Claude id. With llm_base_url, the provider's model name. codex or codex:<model>: Codex CLI instead of Claude Code, on every platform, key in the OPENAI_API_KEY secret. gemini or gemini:<model>: Gemini CLI instead of Claude Code, on every platform, key in the GEMINI_API_KEY secret. opencode:<provider>/<model>: OpenCode, Android only, key in the LLM_API_KEY secret"
         default: sonnet
       llm_base_url:
         description: "Optional: any Anthropic-compatible API instead of Claude (OpenRouter, DeepSeek, Kimi, GLM...), key in the LLM_API_KEY secret. Quality depends on how well the model reads screenshots and reasons: docs/cheaper-models.md"
@@ -101,12 +101,6 @@ jobs:
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
-      agent: ${{ steps.selection.outputs.agent }}
-      android_agent: ${{ steps.selection.outputs.android_agent }}
-      repair: ${{ steps.selection.outputs.repair }}
-      model_json: ${{ steps.selection.outputs.model_json }}
-      max_actions: ${{ steps.selection.outputs.max_actions }}
-      timeout_minutes: ${{ steps.selection.outputs.timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -124,25 +118,12 @@ jobs:
           A: ${{ inputs.android_personas }}
           I: ${{ inputs.ios_personas }}
           W: ${{ inputs.web_personas }}
+          U: ${{ inputs.web_url }}
         run: |
           { PERSONAS="$A" PLATFORM=android python3 scripts/matrix.py
             PERSONAS="$I" PLATFORM=ios python3 scripts/matrix.py
             PERSONAS="$W" PLATFORM=web python3 scripts/matrix.py; } >> "$GITHUB_OUTPUT"
-      - id: selection
-        env:
-          MODEL: ${{ inputs.model }}
-          LLM_BASE_URL: ${{ inputs.llm_base_url }}
-          HAS_WEB: ${{ steps.m.outputs.web != '[]' }}
-          HAS_IOS: ${{ steps.m.outputs.ios != '[]' }}
-          HAS_BUG_REPORT: ${{ inputs.bug_report != '' }}
-          CODEX_MAX_ACTIONS: ${{ vars.CODEX_MAX_ACTIONS }}
-          CODEX_TIMEOUT_MINUTES: ${{ vars.CODEX_TIMEOUT_MINUTES }}
-          WEB_URL: ${{ inputs.web_url }}
-          BRIEF: ${{ inputs.brief }}
-          MAP: ${{ inputs.map }}
-          REPLAY_TRACES: ${{ inputs.replay_traces }}
-          REPAIR: ${{ inputs.repair }}
-        run: python3 scripts/plan_agent.py >> "$GITHUB_OUTPUT"
+          case "$(printf '%s' "$W" | tr -d ' ,')" in ""|none) ;; *) case "$U" in https://*|http://*) ;; *) echo "::error::web_personas needs web_url (https://...)"; exit 1 ;; esac ;; esac
 
   build-android:
     needs: plan
@@ -264,22 +245,14 @@ jobs:
 
   android:
     needs: [plan, build-android]
-    if: needs.plan.outputs.android != '[]'
-    env:
-      AGENT: ${{ needs.plan.outputs.android_agent }}
-      ANDROID_SERIAL: emulator-5554
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ needs.plan.outputs.android_agent == 'codex' && 360 || 120 }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 10   # model usage: see "Costs and limits" in the README
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:
-      - &job-clock
-        name: Record job start for the upload time check
-        if: env.AGENT == 'codex'
-        run: echo "CODEX_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - uses: actions/download-artifact@v4
@@ -287,15 +260,25 @@ jobs:
       - name: Decrypt APK
         env: { ARTIFACT_PASSPHRASE: "${{ secrets.ARTIFACT_PASSPHRASE }}" }
         run: openssl enc -d -aes-256-cbc -pbkdf2 -in app.apk.enc -out app.apk -pass env:ARTIFACT_PASSPHRASE
-      - run: pip install -q pillow
-      - &install-claude
-        name: Install Claude Code
-        if: env.AGENT == 'claude'
-        run: npm install -g --silent @anthropic-ai/claude-code
-      - &install-codex
-        name: Install the verified Codex CLI
-        if: env.AGENT == 'codex'
-        run: npm install -g --silent @openai/codex@0.177.1
+      - run: pip install -q pillow && npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex')
+        run: npm install -g --silent @openai/codex@0.174.0   # pinned: permission profiles are in beta
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini')
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
+      - name: OpenCode (model opencode:<provider>/<model>)
+        if: startsWith(inputs.model, 'opencode')
+        # pinned and checked: the permission rules of scripts/opencode_agent.py use OpenCode 2's format,
+        # and npm's opencode-ai package is still on 1.x
+        env:
+          OPENCODE_VERSION: 2.6.4
+          OPENCODE_SHA256: df2551f1e95cb7f2a2582643303693faf09d0cda16689d5f9f7b1ff380bdd170
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/opencode.tar.gz" "https://github.com/anomalyco/opencode/releases/download/v$OPENCODE_VERSION/opencode-linux-x64.tar.gz"
+          echo "$OPENCODE_SHA256  $RUNNER_TEMP/opencode.tar.gz" | sha256sum -c --quiet -
+          mkdir -p "$RUNNER_TEMP/opencode" && tar -xzf "$RUNNER_TEMP/opencode.tar.gz" -C "$RUNNER_TEMP/opencode" opencode
+          echo "$RUNNER_TEMP/opencode" >> "$GITHUB_PATH"
 
       # The emulator resolves DNS through the host (-dns-server 127.0.0.1):
       # dnsmasq answers 0.0.0.0 for blocked hosts, iptables drops their real IPs.
@@ -320,16 +303,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
 
-      # Read the dispatch event inside the step. GitHub logs the step's env and run text.
-      - &mobile-bug
-        name: Bug report to reproduce
+      - name: Bug report to reproduce
         if: inputs.bug_report != ''
         env:
+          BUG_REPORT: ${{ inputs.bug_report }}
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
-        run: |
-          BUG_REPORT=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["inputs"]["bug_report"])' < "$GITHUB_EVENT_PATH")
-          export BUG_REPORT
-          bash scripts/bug_report.sh
+        run: bash scripts/bug_report.sh
 
       # Optional: Explore-Compile-Replay compiles the path of the agent to a Maestro flow,
       # replayed once the agent is done (scripts/ecr_replay.py), or replays the traces kept
@@ -361,20 +340,13 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
-      - name: Boot Android emulator
-        id: emulator
-        timeout-minutes: 20
+      - name: Emulator + agent
+        uses: reactivecircus/android-emulator-runner@v2
         env:
-          API_LEVEL: ${{ matrix.api }}
-          PROFILE: ${{ steps.profile.outputs.profile }}
-        run: bash scripts/android/boot.sh
-
-      - name: Agent
-        env:
-          OPENAI_API_KEY: &openai ${{ env.AGENT == 'codex' && secrets.OPENAI_API_KEY || '' }}
-          CLAUDE_CODE_OAUTH_TOKEN: &oauth ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
-          ANTHROPIC_API_KEY: &anthropic ${{ env.AGENT == 'claude' && !inputs.llm_base_url && secrets.ANTHROPIC_API_KEY || '' }}
-          LLM_API_KEY: &provider ${{ env.AGENT == 'claude' && inputs.llm_base_url && secrets.LLM_API_KEY || '' }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          ANTHROPIC_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.ANTHROPIC_API_KEY || '' }}
+          # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && (inputs.replay_traces == '' || inputs.repair != '') && secrets.OPENAI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           FONT_SCALE: ${{ matrix.font_scale }}
@@ -385,28 +357,33 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: &mobile-brief ${{ inputs.bug_report != '' && (env.AGENT == 'codex' || inputs.brief == 'AGENT_BRIEF.md') && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ env.AGENT != 'none' && fromJSON(needs.plan.outputs.model_json) || '' }}
-          CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
-          CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}
-          LLM_BASE_URL: ${{ needs.plan.outputs.android_agent == 'claude' && inputs.llm_base_url || '' }}
+          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          MODEL: ${{ inputs.model }}
+          LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
+          # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && (inputs.replay_traces == '' || inputs.repair != '') && secrets.GEMINI_API_KEY || '' }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
           REPLAY_PATH: ${{ inputs.replay_path }}
           MAP: ${{ inputs.map }}
           REPLAY_TRACES: ${{ inputs.replay_traces }}
           REPLAY_TIMES: ${{ inputs.replay_times }}
-          REPAIR: ${{ needs.plan.outputs.repair }}
+          REPAIR: ${{ inputs.repair }}
           REPLAY_CLOSED_GROUP: ${{ inputs.replay_traces != '' && 'noinet' || '' }}
           REPLAY_PARAMS: ${{ inputs.replay_traces != '' && secrets.REPLAY_PARAMS || '' }}
           APP_SOURCE: ${{ inputs.source_repo || github.repository }}
           APP_REF: ${{ inputs.ref }}
           APP_COMMIT: ${{ needs.build-android.outputs.app_commit }}
-        run: bash scripts/android/run_agent.sh
-      - name: Stop Android emulator
-        if: always() && steps.emulator.outcome == 'success'
-        timeout-minutes: 1
-        run: adb emu kill >/dev/null 2>&1 || true
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ steps.profile.outputs.profile }}
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.1
+          script: bash scripts/android/run_agent.sh
 
       # Counts, durations, hashes and step ids only: no text of the app, no typed text
       - name: Replays, public (replay_traces)
@@ -427,18 +404,14 @@ jobs:
 
   ios:
     needs: [plan, build-ios]
-    if: needs.plan.outputs.ios != '[]'
-    env:
-      AGENT: ${{ needs.plan.outputs.agent }}
     runs-on: macos-15
-    timeout-minutes: ${{ needs.plan.outputs.agent == 'codex' && 360 || 120 }}
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 5   # free plan: 5 macOS jobs at once
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.ios) }}
     steps:
-      - *job-clock
       - uses: actions/checkout@v4
         with: { persist-credentials: false }   # no token in .git/config: the agent reads text the app wrote
       - uses: actions/download-artifact@v4
@@ -450,12 +423,17 @@ jobs:
           mkdir -p app && tar xzf app-ios.tgz -C app
       - name: Latest Xcode
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
-      - name: Tools (AXe, Pillow)
+      - name: Tools (AXe, Pillow, Claude Code)
         run: |
           brew install -q cameroncooke/axe/axe
           python3 -m pip install -q --break-system-packages pillow
-      - *install-claude
-      - *install-codex
+          npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex')
+        run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini')
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
 
       # The simulator uses the Mac's network: /etc/hosts + pf block the hosts.
       - name: Block analytics and ad hosts
@@ -495,14 +473,21 @@ jobs:
           done
           xcrun simctl shutdown "$UDID" && xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b >/dev/null
 
-      - *mobile-bug
+      - name: Bug report to reproduce
+        if: inputs.bug_report != ''
+        env:
+          BUG_REPORT: ${{ inputs.bug_report }}
+          GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
+        run: bash scripts/bug_report.sh
 
       - name: Agent
         env:
-          OPENAI_API_KEY: *openai
-          CLAUDE_CODE_OAUTH_TOKEN: *oauth
-          ANTHROPIC_API_KEY: *anthropic
-          LLM_API_KEY: *provider
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && secrets.OPENAI_API_KEY || '' }}
+          # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           TEXT_SIZE: ${{ matrix.text_size }}
           THEME: ${{ matrix.theme }}
@@ -512,11 +497,10 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: *mobile-brief
-          MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
-          CODEX_MAX_ACTIONS: ${{ needs.plan.outputs.max_actions }}
-          CODEX_TIMEOUT_MINUTES: ${{ needs.plan.outputs.timeout_minutes }}
+          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}
           RECORD_VIDEO: ${{ inputs.record_video }}
         run: bash scripts/ios/run_agent.sh
@@ -535,7 +519,7 @@ jobs:
 
   web:
     needs: plan
-    if: needs.plan.outputs.agent == 'claude' && needs.plan.outputs.web != '[]'
+    if: needs.plan.outputs.web != '[]'
     # Playwright 1.58.0 has no dependency list yet for Ubuntu 26.04, which
     # ubuntu-latest now resolves to, so `playwright install --with-deps` fails
     # before the browser even starts (#46). Pin to 24.04 until Playwright adds support.
@@ -554,6 +538,12 @@ jobs:
           python3 -m pip install -q playwright==1.58.0 pillow
           python3 -m playwright install --with-deps webkit chromium > /dev/null
           npm install -g --silent @anthropic-ai/claude-code
+      - name: Codex CLI (model codex:<model>)
+        if: startsWith(inputs.model, 'codex')
+        run: npm install -g --silent @openai/codex@0.174.0   # the version tested with scripts/codex_agent.py
+      - name: Gemini CLI (model gemini:<model>)
+        if: startsWith(inputs.model, 'gemini')
+        run: npm install -g --silent @google/gemini-cli@0.74.1   # the version tested with scripts/gemini_agent.py
 
       # The browser also blocks these hosts itself (scripts/web/browser.py), but its routes miss the
       # target of a redirect: /etc/hosts and the firewall close that gap, like on the other runners.
@@ -578,6 +568,10 @@ jobs:
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Codex CLI only (model codex:<model>): scripts/codex_agent.py gives it to the codex process alone
+          OPENAI_API_KEY: ${{ startsWith(inputs.model, 'codex') && secrets.OPENAI_API_KEY || '' }}
+          # Gemini CLI only (model gemini:<model>): scripts/gemini_agent.py gives it to the gemini process alone
+          GEMINI_API_KEY: ${{ startsWith(inputs.model, 'gemini') && secrets.GEMINI_API_KEY || '' }}
           PERSONA: ${{ matrix.persona }}
           DEVICE: ${{ matrix.device }}
           WEB_DEVICE: ${{ matrix.emulate }}
@@ -589,7 +583,7 @@ jobs:
           GEO: ${{ matrix.geo }}
           WEB_URL: ${{ inputs.web_url }}
           BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
-          MODEL: ${{ fromJSON(needs.plan.outputs.model_json) }}
+          MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           BLOCK_HOSTS: ${{ inputs.block_hosts }}

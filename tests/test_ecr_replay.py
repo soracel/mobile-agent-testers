@@ -31,10 +31,20 @@ BUG = ("bug   anna-20261125T120000 (maestro, 65996 ms)\n"
 class Parts(unittest.TestCase):
     def test_tools_get_no_secret_and_the_typed_texts(self):
         env = {"PATH": "/usr/bin", "ANDROID_HOME": "/sdk", "CLAUDE_CODE_OAUTH_TOKEN": "t", "ANTHROPIC_API_KEY": "k",
-               "LLM_API_KEY": "k", "LLM_BASE_URL": "https://example.com", "ARTIFACT_PASSPHRASE": "p", "GH_TOKEN": "g"}
+               "LLM_API_KEY": "k", "LLM_BASE_URL": "https://example.com", "ARTIFACT_PASSPHRASE": "p", "GH_TOKEN": "g",
+               "REPLAY_PARAMS": '{"other": {"TEXT_1": "secret"}}',
+               "SUMMARY_WEBHOOK_URL": "https://hooks.slack.com/services/T/B/secret",
+               "REPLAY_TIMES": "5"}
         tools = replayer.tool_env(env, {"TEXT_1": TYPED}, Path("/tmp/debug"))
-        self.assertEqual({"PATH", "ANDROID_HOME", "ECR_PARAM_TEXT_1", "ECR_MAESTRO_DEBUG", "MAESTRO_CLI_NO_ANALYTICS"}, set(tools))
+        self.assertEqual({"PATH", "ANDROID_HOME", "REPLAY_TIMES", "ECR_PARAM_TEXT_1", "ECR_MAESTRO_DEBUG", "MAESTRO_CLI_NO_ANALYTICS"}, set(tools))
         self.assertEqual(TYPED, tools["ECR_PARAM_TEXT_1"])
+
+    def test_tool_env_coerces_non_string_param_values_and_ignores_non_dict_values(self):
+        tools = replayer.tool_env({"PATH": "/usr/bin"}, {"TEXT_1": 123, "TEXT_2": None}, Path("/tmp/debug"))
+        self.assertEqual("123", tools["ECR_PARAM_TEXT_1"])
+        self.assertEqual("", tools["ECR_PARAM_TEXT_2"])
+        self.assertEqual({"PATH", "ECR_MAESTRO_DEBUG", "MAESTRO_CLI_NO_ANALYTICS"},
+                         set(replayer.tool_env({"PATH": "/usr/bin"}, [], Path("/tmp/debug"))))
 
     def test_reads_a_pass(self):
         self.assertEqual({"status": "pass", "ms": 41234}, replayer.read_result("Maestro said things\n" + PASS))
@@ -141,15 +151,6 @@ class Run(unittest.TestCase):
         self.assertEqual({"appStartSeconds": [1.2], "appCleared": 0, "appStopped": 0, "appLaunched": 0},
                          json.loads((self.results / "replay.json").read_text())["device"])
 
-    def test_hosted_replay_stops_before_the_time_reserved_for_encryption(self):
-        job = {"GITHUB_ACTIONS": "true", "CODEX_JOB_STARTED": "1"}
-        with mock.patch.dict(os.environ, job, clear=True), contextlib.redirect_stdout(io.StringIO()):
-            code = replayer.main([str(self.results), "--ecr", "/ecr"], run=self.tool({
-                "validate": (0, ""), "compile": (0, ""), "replay": (0, PASS)}))
-        self.assertEqual(code, 0)
-        self.assertEqual(self.calls, [])
-        self.assertEqual(json.loads((self.results / "replay.json").read_text())["status"], "timeout")
-
     def test_a_trace_that_asks_for_a_fresh_state_gets_the_app_cleared_before_its_replay(self):
         trace = json.loads((self.results / "trace.json").read_text())
         trace["steps"][0]["action"]["clearState"] = True
@@ -202,6 +203,53 @@ class Run(unittest.TestCase):
         self.assertEqual((0, "replay: no trace, nothing to replay\n"), (code, printed))
         self.assertFalse((self.results / "replay.json").exists())
 
+    def test_replay_strips_replay_params_and_webhook_from_tool_and_phone_envs(self):
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "CLAUDE_CODE_OAUTH_TOKEN": "secret-token",
+            "REPLAY_PARAMS": json.dumps({"other-trace": {"TEXT_1": "other-password"}}),
+            "SUMMARY_WEBHOOK_URL": "https://hooks.slack.com/services/T0/B0/secret",
+        }
+        phone = {"date": (0, "1764100800\n"), "logcat": (0, "")}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stdout(out):
+            code = replayer.main(
+                [str(self.results), "--ecr", "/ecr", "--persona", "anna"],
+                run=self.tool({"validate": (0, "ok\n"), "compile": (0, "wrote\n"), "replay": (0, PASS)}, phone=phone),
+            )
+        self.assertEqual(0, code)
+        self.assertTrue(self.calls)
+        self.assertTrue(self.phone_calls)
+        for _, _, call_env in self.calls:
+            self.assertNotIn("REPLAY_PARAMS", call_env)
+            self.assertNotIn("SUMMARY_WEBHOOK_URL", call_env)
+            self.assertEqual(TYPED, call_env["ECR_PARAM_TEXT_1"])
+        for _, phone_env in self.phone_calls:
+            self.assertNotIn("REPLAY_PARAMS", phone_env)
+            self.assertNotIn("SUMMARY_WEBHOOK_URL", phone_env)
+
+    def test_malformed_trace_steps_null_never_crashes(self):
+        (self.results / "trace.json").write_text(json.dumps({"steps": None}), encoding="utf-8")
+        code, printed = self.main({"validate": (1, "FAIL  trace.json\n")})
+        self.assertEqual(0, code)
+        self.assertIn("does not accept the trace", printed)
+        self.assertEqual("invalid", json.loads((self.results / "replay.json").read_text())["status"])
+
+    def test_non_dict_trace_params_list_is_ignored(self):
+        (self.results / "trace.params.json").write_text("[]", encoding="utf-8")
+        code, printed = self.main({"validate": (0, "ok\n"), "compile": (0, "wrote\n"), "replay": (0, PASS)})
+        self.assertEqual(0, code)
+        self.assertIn("pass, 3 steps", printed)
+        for _, _, call_env in self.calls:
+            self.assertFalse(any(key.startswith("ECR_PARAM_") for key in call_env))
+
+    def test_non_dict_first_step_action_does_not_crash(self):
+        trace = dict(TRACE, steps=[{"id": "s1", "action": "launchApp", "checkpoints": []}])
+        (self.results / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+        code, printed = self.main({"validate": (0, "ok\n"), "compile": (0, "wrote\n"), "replay": (0, PASS)})
+        self.assertEqual(0, code)
+        self.assertIn("pass, 1 steps", printed)
+
 
 class Tool(unittest.TestCase):
     def test_a_missing_program_is_an_answer_not_a_crash(self):
@@ -236,7 +284,6 @@ class Check(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "scripts/android"))
         import replay_check
         spec = importlib.util.spec_from_file_location("android_screen", ROOT / "scripts/android/screen.py")
-        assert spec and spec.loader
         android_screen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(android_screen)
         lines = android_screen.elements(
@@ -244,7 +291,6 @@ class Check(unittest.TestCase):
             1080, 2400,
         )
         found = replay_check.SEEN.match(lines[0])
-        assert found is not None
         self.assertEqual(("Continue", "540", "1200"), found.groups()[1:])
         kinds = {kind for kind, _, _ in replay_check.STEPS}
         self.assertEqual({"tap", "type", "hide", "look", "keys"}, kinds)

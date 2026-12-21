@@ -15,6 +15,7 @@ import argparse
 import json
 import re
 import shutil
+import stat
 import sys
 from pathlib import Path
 
@@ -22,11 +23,33 @@ KEEP = re.compile(r"^\d{1,4}\.(png|xml|saliency\.json)$")
 ISSUE_KEYS = ("title", "severity", "screen", "screens")
 
 
+def _regular_under(root, path):
+    """Resolved path to a regular file under root with no symlink components inside root, or None."""
+    try:
+        rel = path.relative_to(root)
+    except ValueError:
+        return None
+    cur = root
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            return None
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+    except OSError:
+        return None
+    root_resolved = root.resolve()
+    resolved = path.resolve()
+    return resolved if root_resolved in resolved.parents else None
+
+
 def findings_kept(data):
     if not isinstance(data, dict):
         return None
     kept = {k: data[k] for k in ("mode", "robot", "score") if k in data}
-    kept["issues"] = [{k: i[k] for k in ISSUE_KEYS if k in i} for i in data.get("issues", []) if isinstance(i, dict)]
+    raw_issues = data.get("issues")
+    kept["issues"] = [{k: i[k] for k in ISSUE_KEYS if k in i} for i in raw_issues if isinstance(i, dict)] if isinstance(raw_issues, list) else []
     if isinstance(data.get("screens_found"), list):
         kept["screens_found"] = [{k: s[k] for k in ("name", "screens", "path") if k in s}
                                  for s in data["screens_found"] if isinstance(s, dict)]
@@ -35,28 +58,38 @@ def findings_kept(data):
 
 def pack(runs, out, app, name=None):
     out = Path(out)
-    if not any(next(Path(r).rglob("trace.json"), None) for r in runs):
+    if out.is_symlink():
+        raise ValueError(f"Refusing symlink output directory: {out}")
+    found = []
+    for i, run in enumerate(Path(r) for r in runs):
+        for trace in sorted(run.rglob("trace.json")):
+            safe_trace = _regular_under(run, trace)
+            if safe_trace is not None:
+                found.append((i, run, trace, safe_trace))
+    if not found:
         return 0
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     copied = 0
-    for i, run in enumerate(Path(r) for r in runs):
-        for trace in sorted(run.rglob("trace.json")):
-            src = trace.parent
-            dest = out / (f"{i + 1}" if len(runs) > 1 else "") / src.relative_to(run)
-            dest.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(trace, dest / "trace.json")
-            for f in src.iterdir():
-                if KEEP.match(f.name):
-                    shutil.copy2(f, dest / f.name)
-            try:
-                findings = findings_kept(json.loads((src / "findings.json").read_text(encoding="utf-8")))
-            except (OSError, ValueError):
-                findings = None
-            if findings is not None:
-                (dest / "findings.json").write_text(json.dumps(findings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            copied += 1
+    for i, run, trace, safe_trace in found:
+        src = trace.parent
+        dest = out / (f"{i + 1}" if len(runs) > 1 else "") / src.relative_to(run)
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(safe_trace, dest / "trace.json")
+        for f in sorted(src.iterdir()):
+            if KEEP.match(f.name):
+                safe_file = _regular_under(run, f)
+                if safe_file is not None:
+                    shutil.copy2(safe_file, dest / f.name)
+        safe_findings = _regular_under(run, src / "findings.json")
+        try:
+            findings = findings_kept(json.loads(safe_findings.read_text(encoding="utf-8"))) if safe_findings else None
+        except (OSError, ValueError):
+            findings = None
+        if findings is not None:
+            (dest / "findings.json").write_text(json.dumps(findings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        copied += 1
     (out / "SOURCE.md").write_text(f"Runs of {app}, packed by scripts/demo_pack.py for the online demo of the dashboard.\n",
                                    encoding="utf-8")
     name = name or app.rstrip("/").rsplit("/", 1)[-1]
@@ -73,7 +106,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.app.startswith("https://"):
         parser.error("--app must be the public address of the app's source")
-    n = pack(args.runs, args.out, args.app, args.name)
+    try:
+        n = pack(args.runs, args.out, args.app, args.name)
+    except ValueError as err:
+        print(err, file=sys.stderr)
+        return 1
     if not n:
         print("No trace.json in these runs: nothing packed")
         return 1

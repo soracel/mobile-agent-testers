@@ -11,7 +11,7 @@ Usage:
   python3 scripts/draft_issues.py [SUMMARY.md | runs/<run id>]
   python3 scripts/draft_issues.py runs/<run id> --create --repo you/app --label bug
 """
-import argparse, json, re, shutil, subprocess, sys
+import argparse, json, re, shutil, stat, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -144,20 +144,47 @@ def normalize_screenshot_name(raw):
     return text if Path(text).suffix else f"{text}.png"
 
 
+def _is_contained_regular_file(path, root, resolved_root):
+    """Returns True when path is a regular (non-symlink) file inside root with no symlinked parents."""
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return False
+        cur = path.parent
+        while cur != root:
+            if cur.is_symlink():
+                return False
+            parent = cur.parent
+            if parent == cur:
+                return False
+            cur = parent
+        return path.resolve().is_relative_to(resolved_root)
+    except (OSError, ValueError):
+        return False
+
+
 def load_persona_screenshots(run_dir):
     """Maps (persona, issue_title_lower) -> list of relative screenshot paths in run_dir."""
     index, root = {}, Path(run_dir)
     if not root.is_dir():
         return index
+    try:
+        resolved_root = root.resolve()
+    except OSError:
+        return index
     for f in sorted(root.glob("*/results/*/findings.json")):
+        if not _is_contained_regular_file(f, root, resolved_root):
+            continue
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(data, dict):
             continue
+        issues = data.get("issues")
+        if not isinstance(issues, list):
+            continue
         persona, rel_dir = f.parent.name, f.parent.relative_to(root)
-        for issue in data.get("issues") or []:
+        for issue in issues:
             if not isinstance(issue, dict):
                 continue
             title = str(issue.get("title") or "").strip().lower()
@@ -170,6 +197,27 @@ def load_persona_screenshots(run_dir):
     return index
 
 
+def _safe_screen_png(raw):
+    text = str(raw or "").strip()
+    if not text or text.startswith(("/", "\\")) or ":" in text or "`" in text:
+        return False
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return False
+    return ".." not in re.split(r"[/\\]", text)
+
+
+def _one_line(text):
+    return re.sub(r"[\r\n\x00-\x1f\x7f\u2028\u2029]+", " ", str(text or "")).strip()
+
+
+def _inline_code(text):
+    cleaned = _one_line(text)
+    runs = re.findall(r"`+", cleaned)
+    fence = "`" * (max((len(r) for r in runs), default=0) + 1)
+    pad = " " if cleaned.startswith("`") or cleaned.endswith("`") else ""
+    return f"{fence}{pad}{cleaned}{pad}{fence}"
+
+
 def screenshots_for(finding, shot_index):
     paths, by_persona = [], {}
     for rep in finding.get("reports") or []:
@@ -179,40 +227,49 @@ def screenshots_for(finding, shot_index):
             paths.extend(shot_index.get((persona, rep_title), ()))
         paths.extend(shot_index.get((persona, finding["title"].lower()), ()))
     for screen in finding["screens"]:
-        paths.extend(m for m in PNG_RE.findall(screen) if ".." not in Path(m).parts)
+        paths.extend(m for m in PNG_RE.findall(screen) if _safe_screen_png(m))
     return dedupe(paths)
 
 
 def format_device(persona_id, personas_map):
+    code = _inline_code(persona_id)
     info = personas_map.get(persona_id)
     if not info:
-        return f"`{persona_id}`"
+        return code
     device, locale, size = phone(info)
-    details = ", ".join(x for x in (locale, size) if x)
+    details = ", ".join(_one_line(x) for x in (locale, size) if _one_line(x))
+    device = _one_line(device)
     if device and details:
-        return f"`{persona_id}`, {device} ({details})"
-    return f"`{persona_id}`, {device}" if device else (f"`{persona_id}` ({details})" if details else f"`{persona_id}`")
+        return f"{code}, {device} ({details})"
+    return f"{code}, {device}" if device else (f"{code} ({details})" if details else code)
 
 
 def build_draft(finding, personas_map, shot_index):
     screenshots = screenshots_for(finding, shot_index)
-    lines = [f"**Severity:** {finding['severity']}"]
-    if finding["screens"]:
-        lines.append(f"**Screen:** {', '.join(finding['screens'])}")
-    if finding["class"]:
-        lines.append(f"**Class:** {finding['class']}")
+    title = _one_line(finding["title"])
+    severity = _one_line(finding["severity"])
+    screens = [_one_line(s) for s in finding["screens"] if _one_line(s)]
+    issue_class = _one_line(finding.get("class", ""))
+    lines = [f"**Severity:** {severity}"]
+    if screens:
+        lines.append(f"**Screen:** {', '.join(screens)}")
+    if issue_class:
+        lines.append(f"**Class:** {issue_class}")
     n = len(finding["personas"])
     lines += ["", f"Found by {n} {'tester' if n == 1 else 'testers'}. Check the screenshots before triaging."]
     if finding["personas"]:
         lines += ["", "### Affected personas and devices"] + [f"- {format_device(p, personas_map)}" for p in finding["personas"]]
-    if finding["reports"]:
-        lines += ["", "### Agent reports"] + [f"- `{r['persona']}` ({r['severity']}): {r['title']}" for r in finding["reports"]]
+    if finding.get("reports"):
+        lines += ["", "### Agent reports"] + [
+            f"- {_inline_code(r['persona'])} ({_one_line(r['severity'])}): {_one_line(r['title'])}"
+            for r in finding["reports"]
+        ]
     if screenshots:
-        lines += ["", "### Screenshots"] + [f"- `{p}`" for p in screenshots]
+        lines += ["", "### Screenshots"] + [f"- {_inline_code(p)}" for p in screenshots]
     if credit():
         lines += ["", credit()]
-    return {"title": finding["title"], "severity": finding["severity"], "personas": finding["personas"],
-            "screens": finding["screens"], "screenshots": screenshots, "body": "\n".join(lines) + "\n"}
+    return {"title": title, "severity": severity, "personas": [_one_line(p) for p in finding["personas"]],
+            "screens": screens, "screenshots": screenshots, "body": "\n".join(lines) + "\n"}
 
 
 def format_dry_run(drafts, repo="", labels=()):

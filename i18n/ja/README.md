@@ -15,9 +15,12 @@
 
 **[適用例](docs/examples.md)** · **[ダッシュボードのデモ](https://pierridotite.github.io/mobile-agent-testers/)** · **[比較](../../docs/compare.md)** · **[よくある質問](docs/faq.md)** · **[ペルソナ](../../personas.json)** · **[コントリビュート](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · 日本語 · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · 日本語 · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>ECR を基盤とするエージェントテスターのシリーズ： **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [ホームページ](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,20 +28,19 @@
 
 </div>
 
-> [!TIP]
-> **Web サイトをテストしますか？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) は Claude Code からペルソナを演じるテスターをデスクトップとスマートフォンのブラウザで動かし、各経路を Playwright のテストに変えます。
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="ローンチ動画（26 秒）。まず、20 人の AI テスターが同時に LocalSend を使う実際の画面録画：Android エミュレーター 10 台と iOS シミュレーター 10 台、14 言語。各端末に報告した問題の数が表示され、合計 103 件。続いて、デモアプリのダッシュボードのマップ：全画面、テスターごとの色のレーン、テストになるバグ、モデルなしで再生される経路。クリックで音声付きの動画を開きます。" width="100%"></a><br>
 <sub>端末の映像は LocalSend での実行の実際の画面録画、マップは<a href="../../demo-app/">デモアプリ</a>のダッシュボードです。 <a href="../../assets/launch-video.mp4">音声付き動画（MP4）</a> · <a href="../../assets/localsend-20.mp4">20 台の端末の録画全体</a> · <a href="../../docs/runs/localsend-20.md">端末ごとの実行記録</a></sub></p>
 
-テストスクリプトを書く必要はありません。各テスターは Claude Code のエージェントで、GitHub Actions 上に
+**要点。** テストスクリプトを書く必要はありません。各テスターは Claude Code のエージェントで、GitHub Actions 上に
 自分専用の iOS シミュレーターまたは Android エミュレーターを持ちます。ペルソナ（スウェーデン語で文字サイズ最大の
 iPhone SE、フォント 200% の Pixel 7、ドイツ語の iPad、右から左に読むアラビア語……）を演じ、新しいユーザーとして
 アプリを使い（または指定した機能を試し）、スクリーンショット付きのバグレポートを書きます。Flutter、React Native、Expo、ネイティブの Kotlin と
 Swift、Kotlin Multiplatform、Capacitor、.NET MAUI に対応しています。
 
-公開リポジトリなら GitHub のランナーは無料です。費用はモデルの利用料だけで、Claude のサブスクリプションか
-API キーを使います。[これまでの実行](../../docs/runs/)では 1 台あたり約 0.15〜0.55 ドルでした。
+**これは何でないか。** 決済、ログイン、データ整合性の E2E テストの代わりにはなりません。エージェントの実行は決定的ではなく、指摘が誤っていることもあるので、パイプラインをブロックしない形で使ってください。網羅性の保証、アプリの性能やセキュリティのテストではなく、メンテナンス不要でもありません。brief と保存したトレースはアプリに合わせて更新が要ります。[docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **Web サイトをテストしますか？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) は Claude Code からペルソナを演じるテスターをデスクトップとスマートフォンのブラウザで動かし、各経路を Playwright のテストに変えます。
 
 ## クイックスタート
 
@@ -71,6 +73,31 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 デモアプリには[わざと仕込んだバグが 11 個](../../demo-app/BUGS.md)あります。[ある実行](../../docs/runs/)では、4 人のデモテスターがそのうち 9 個を見つけ（エージェントごとに 2〜7 分、ビルドを含めて全体で約 21 分）、さらに誰も仕込んでいない本物の問題（Android のナビゲーションバーの下に隠れたボタン、再起動するとデータが残っていない）も見つけました。モデル使用量：4 人で 0.87 ドル。
 
 </details>
+
+## コスト、時間、制限
+
+公開済みの最大の 2 回の実行（[LocalSend](../../docs/runs/localsend-20.md)、[AnkiDroid](../../docs/runs/ankidroid-10.md)）の Sonnet エージェント 30 体すべてで測定:
+
+- **端末あたりのモデル使用量:** 中央値 0.27 ドル、90 パーセンタイル 0.48 ドル、最大 0.56 ドル。12 月のキャッシュとツールの削減以降、同じ LocalSend のエージェントは 1 体 0.14 ドルです（[コストのページ](../../docs/runs/cost-2026-12.md)）。Claude のサブスクリプションでは、プランの使用量として数えられます。
+- **端末あたりのエージェント時間:** 中央値 4 分、90 パーセンタイル 8 分。これにビルドと各端末の起動が加わります。GitHub のランナーは公開リポジトリなら無料で、非公開リポジトリでは macOS の 1 分が 10 倍に数えられます。
+- **停止ルール:** エージェントあたり最大 400 ターン、ジョブあたり 120 分、`block_hosts` のホストは端末内で遮断。
+- **繰り返し実行:** 同じ 10 ペルソナを 2 回実行した費用は 2.19 ドルと 2.08 ドル。変更のないビルドで保存済みパスをリプレイすると、140 回中 137 回が記録どおりの結果。アプリではなくテスト環境に由来した報告は LocalSend で 103 件中 4 件、AnkiDroid で 83 件中 17 件。2 回の実行が同じバグを見つけるかはまだ測っていません。各数値と実行: [信頼性の記録](../../docs/reliability.md)(英語)。
+
+よく起きる失敗と、それぞれが黙って通るのではなく実行ページにどう表示されるか: [docs/failure-modes.md](../../docs/failure-modes.md)。エージェントの経路のリプレイは実験的機能です。LocalSend では 10 本中 4 本が初回で通り、AnkiDroid では 0 本でした。初回起動時だけ出る画面で止まるためです。
+
+## セキュリティとデータ
+
+テスト対象のアプリは信頼できないものとして扱います。各エージェントが使えるのは brief のツール（自分専用の使い捨てエミュレーター上の `adb`、スクリーンショットのスクリプト、入力のスクリプト）だけで、書き込めるのは `results/` の下だけです。レポート、スクリーンショット、トレースはランナー上であなたの公開鍵で暗号化され、公開ログには件数とステータスしか出ません。サーバーはなく、アプリには何も追加しません。構成要素と信頼境界: [docs/architecture.md](../../docs/architecture.md)。脆弱性の報告: [SECURITY.md](../../SECURITY.md)。
+
+ツール自体もテストしています。push のたびに Python 3.9 と 3.13 で 421 のオフラインテストを実行し、そのうち約 90 がこれらの境界を確かめます（アーカイブ内のシンボリックリンクと `..`、XML エンティティ、秘密情報をコマンドラインに出さないこと、エージェントに許可したツール）。[docs/self-tests.md](../../docs/self-tests.md)
+
+## 導入の 3 ステップ
+
+1. **シャドー運用:** リリースビルドに対して、手動または定期実行で、パイプラインの外で動かします。レポートを読み、コストに見合うか判断します。
+2. **トリアージ:** 実際の問題を見つけたペルソナを残し、主要機能の brief を書き、確認できた指摘を issue にします（[scripts/draft_issues.py](../../scripts/draft_issues.py)）。
+3. **コンパイルとリプレイ**（Android、実験的）: 残す価値のあるバグは、モデルなしで再生できる [Maestro](https://maestro.dev) のフローになります（[docs/replay.md](../../docs/replay.md)）。
+
+サポートするバージョン（Python、エミュレーターの API レベル、iOS、Xcode、Maestro、Playwright、Claude Code）と更新方法: [docs/support.md](../../docs/support.md)。外すときはリポジトリとそのシークレットを削除するだけで、レポート、指摘、コンパイル済みのフローはツールなしでも読めます（[撤退コスト](../../docs/support.md#exit-cost)）。
 
 ## できること
 
@@ -110,8 +137,12 @@ Maestro や Appium はあなたが書いたテストを実行します。この�
 
 トレースは Explore-Compile-Replay（ECR）に従います。エージェントの経路を [Maestro](https://maestro.dev) のフローにコンパイルする、私が作っているオープンな形式です。今は Android のみです。ECR には専用のリポジトリと論文があり、論文ではこれらのテスターが LocalSend で記録したトレースで計測しました。注入した回帰がグリーンで終わったことは一度もなく、文言の変更で壊れた 26 本のトレースのうち 25 本で 1 ステップだけの修復が受け入れられました。
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="GitHub で Explore-Compile-Replay を開く：すべての再生を支える仕様と論文" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">論文を読む</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">引用する（BibTeX）</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">引用する（BibTeX）</a></sub>
+</p>
 
 ## 実際の実行
 
@@ -129,6 +160,8 @@ Maestro や Appium はあなたが書いたテストを実行します。この�
 </details>
 
 LocalSend では、46 件のバグのうち 34 件が文字サイズともアクセシビリティとも無関係でした：途中で止まる流れ、黙って失敗する操作、抜けている翻訳、崩れたタブレットのレイアウト。スクリーンショット、すべての指摘、もう一度実行するためのコマンド：[docs/examples.ja.md](docs/examples.md)。
+
+**自分のアプリで試しましたか？** [このリストに追加してください](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml)：アプリ、端末、エージェントが見つけたもの、公開リンク（あなたの実行、またはアプリのリポジトリに立てた issue）。開発元に報告済みのバグがあるアプリが先に並びます。掲載されたら、あなたの README に [バッジ](../../docs/share.md#the-badge) を貼ってください。
 
 ## コントリビュート
 

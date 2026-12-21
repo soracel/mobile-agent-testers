@@ -86,6 +86,15 @@ class ClaudePass(unittest.TestCase):
         self.by = {p["key"].split("/")[0]: p for p in run["personas"]}
         self.home, self.tablet = self.by["anna"]["screens"]["02"]["group"], self.by["lucia"]["screens"]["02"]["group"]
 
+    def test_repeated_buttons_leave_room_for_distinct_controls(self):
+        nodes = [("Button", "Remove", True)] * 25 + [("Button", "Checkout", True)]
+        tester(self.root, "sam", "en-US", [tree(*nodes)], fresh=False)
+        run = dashboard.load_run(self.root)
+        screen = next(p for p in run["personas"] if p["key"].startswith("sam/"))["screens"]["01"]
+        group = screen["group"]
+        card = merge_screens.describe(run, group, run["groups"][group])
+        self.assertEqual(card.split(" | ")[-1], "*Remove; *Checkout")
+
     def test_dry_run_calls_nothing(self):
         with mock.patch.object(merge_screens.subprocess, "run") as run:
             self.assertEqual(merge_screens.main([str(self.root), "--dry-run"]), 0)
@@ -111,6 +120,68 @@ class ClaudePass(unittest.TestCase):
         run = dashboard.load_run(self.root)
         self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
         self.assertEqual(json.loads(path.read_text())["sameAs"]["02"]["by"], "you")
+
+    def test_unhashable_pair_elements_are_ignored(self):
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[["g1"], "g2"]]), 0)
+        self.assertEqual(merge_screens.apply([self.root], run, [[{"id": "g1"}, "g2"]]), 0)
+        self.assertEqual(
+            merge_screens.apply([self.root], run, [[["g1"], "g2"], [{"id": "g1"}, "g2"], [self.home, self.tablet]]),
+            1,
+        )
+        notes = json.loads((self.root / "lucia/results/lucia/trace.notes.json").read_text(encoding="utf-8"))
+        self.assertEqual(notes["sameAs"]["02"], {"key": "anna/results/anna", "nn": "02", "by": "claude"})
+
+    def test_malformed_trace_notes_json_is_handled(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        run = dashboard.load_run(self.root)
+        for payload in ([], ["bad"], {"sameAs": None}, {"sameAs": []}):
+            with self.subTest(payload=payload):
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 1)
+                notes = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(notes["sameAs"]["02"], {"key": "anna/results/anna", "nn": "02", "by": "claude"})
+
+    def test_apply_skips_flagged_symlink_trace_notes_without_os_symlink_privilege(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        secret = '{"TEXT_1": "S3cret-pass"}'
+        path.write_text(secret, encoding="utf-8")
+        run = dashboard.load_run(self.root)
+        real_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(path_self):
+            if "lucia" in path_self.parts and path_self.name == "trace.notes.json":
+                return True
+            return real_is_symlink(path_self)
+
+        with mock.patch.object(Path, "is_symlink", fake_is_symlink):
+            self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertEqual(path.read_text(encoding="utf-8"), secret)
+
+    def test_apply_refuses_symlinked_trace_notes(self):
+        folder = self.root / "lucia/results/lucia"
+        params = folder / "trace.params.json"
+        secret = '{"TEXT_1": "S3cret-pass"}'
+        params.write_text(secret, encoding="utf-8")
+        path = folder / "trace.notes.json"
+        try:
+            path.symlink_to(params)
+        except OSError:
+            self.skipTest("symlinks are not permitted in this environment")
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(params.read_text(encoding="utf-8"), secret)
+        reloaded = dashboard.load_run(self.root)
+        lucia = next(p for p in reloaded["personas"] if p["key"].startswith("lucia/"))
+        self.assertNotIn("S3cret-pass", json.dumps(lucia["notes"]))
+
+    def test_apply_skips_non_regular_trace_notes(self):
+        path = self.root / "lucia/results/lucia/trace.notes.json"
+        path.mkdir()
+        run = dashboard.load_run(self.root)
+        self.assertEqual(merge_screens.apply([self.root], run, [[self.home, self.tablet]]), 0)
+        self.assertTrue(path.is_dir())
 
 
 if __name__ == "__main__":

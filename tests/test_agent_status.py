@@ -72,6 +72,28 @@ class Classify(unittest.TestCase):
         self.assertEqual(self.status({"subtype": "success", "is_error": False,
                                       "result": "The quota screen says usage limit reached"})[0], "finished")
 
+    def test_non_string_result_values_do_not_crash(self):
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": {"type": "rate_limit_error"}})[0],
+            "rate_limit",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": ["API Error: 529", "overloaded"]})[0],
+            "overloaded",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": 500})[0],
+            "error",
+        )
+        self.assertEqual(
+            self.status({"subtype": "error_during_execution", "is_error": True,
+                         "result": 401}, errors="Invalid API key")[0],
+            "auth",
+        )
+
 
 class Output(unittest.TestCase):
     def run_script(self, output, errors="", env=None):
@@ -117,6 +139,13 @@ class Output(unittest.TestCase):
         for level, title, _ in agent_status.PROBLEMS.values():
             self.assertIn(level, ("warning", "error"))
             self.assertNotRegex(title, "[:,%\n]")
+
+
+class Wiring(unittest.TestCase):
+    def test_both_platforms_and_collect_call_it(self):
+        for f in ("scripts/ios/run_agent.sh", "scripts/android/run_agent.sh", "scripts/collect.sh"):
+            with self.subTest(f=f):
+                self.assertIn("agent_status.py", (ROOT / f).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

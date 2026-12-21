@@ -99,6 +99,21 @@ class Compare(unittest.TestCase):
         self.assertTrue(out.stdout.startswith("# main vs new-onboarding\n"))
         self.assertIn("| Score main | Score new-onboarding |", out.stdout)
 
+    def test_identical_names_do_not_collide_area_counts(self):
+        a = {"anna": {"score": 5, "goal": "no", "actions": 10, "issues": [], "areas": ["onboarding", "trust"]}}
+        b = {"anna": {"score": 7, "goal": "yes", "actions": 8, "issues": [], "areas": ["trust", "trust", "other"]}}
+        md = compare.render(a, b, names=("v1", "v1"))
+        self.assertIn("| Area | v1 | v1 |", md)
+        for row in ("| trust | 1 | 2 |", "| onboarding | 1 | 0 |", "| other | 0 | 1 |"):
+            self.assertIn(row, md)
+
+    def test_severity_escapes_newlines_and_pipes(self):
+        a = {"anna": {"score": 5, "goal": "no", "actions": 10, "areas": [],
+                      "issues": [{"severity": "blocker|bad\n## Injected", "title": "Broken button"}]}}
+        md = compare.render(a, {})
+        self.assertNotIn("\n## Injected", md)
+        self.assertIn("- blocker\\|bad ## Injected: Broken button (anna)", md)
+
 
 if __name__ == "__main__":
     unittest.main()

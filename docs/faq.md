@@ -1,6 +1,6 @@
 # FAQ
 
-English · [简体中文](../i18n/zh-CN/docs/faq.md) · [日本語](../i18n/ja/docs/faq.md) · [Español](../i18n/es/docs/faq.md) · [Português](../i18n/pt-BR/docs/faq.md) · [Tiếng Việt](../i18n/vi/docs/faq.md) · [Türkçe](../i18n/tr/docs/faq.md) · [Deutsch](../i18n/de/docs/faq.md) · [हिन्दी](../i18n/hi/docs/faq.md) · [한국어](../i18n/ko/docs/faq.md) · [العربية](../i18n/ar/docs/faq.md) · [Русский](../i18n/ru/docs/faq.md) · [Bahasa Indonesia](../i18n/id/docs/faq.md) · [Italiano](../i18n/it/docs/faq.md)
+English · [简体中文](../i18n/zh-CN/docs/faq.md) · [日本語](../i18n/ja/docs/faq.md) · [Español](../i18n/es/docs/faq.md) · [Português](../i18n/pt-BR/docs/faq.md) · [Tiếng Việt](../i18n/vi/docs/faq.md) · [Türkçe](../i18n/tr/docs/faq.md) · [Deutsch](../i18n/de/docs/faq.md) · [हिन्दी](../i18n/hi/docs/faq.md) · [한국어](../i18n/ko/docs/faq.md) · [العربية](../i18n/ar/docs/faq.md) · [Русский](../i18n/ru/docs/faq.md) · [Bahasa Indonesia](../i18n/id/docs/faq.md) · [Italiano](../i18n/it/docs/faq.md) · [Svenska](../i18n/sv/docs/faq.md) · [Polski](../i18n/pl/docs/faq.md) · [Shqip](../i18n/sq/docs/faq.md)
 
 ## Do 20 agents just find the same bug 20 times?
 
@@ -8,7 +8,7 @@ No. On LocalSend, the 103 reports were 46 distinct bugs, and 29 of them were fou
 
 ## How much does it cost?
 
-GitHub's runners are free for public repos, macOS included. Claude usage was $0.15 to $0.55 per agent in [these runs](runs/), so about $5 for 20 phones. With a Claude subscription, runs count against your plan's usage instead of a bill. To spend less, run `model=haiku` or [another provider's model](cheaper-models.md). Codex in Actions uses your OpenAI API account, billed separately from ChatGPT.
+GitHub's runners are free for public repos, macOS included. Model usage was $0.15 to $0.55 per agent in [these runs](runs/), so about $5 for 20 phones. With a Claude subscription, runs count against your plan's usage instead of a bill. To spend less, run `model=haiku` or another provider's model: [docs/cheaper-models.md](cheaper-models.md).
 
 ## How long does a run take?
 
@@ -16,7 +16,7 @@ Each agent explores for 1 to 18 minutes. AnkiDroid's 10 Android agents took unde
 
 ## Do I need a Mac?
 
-No. GitHub Actions uses Linux for Android and macOS for iOS. With the `gh` CLI installed, run `./setup.sh` (`.\setup.ps1` on Windows). Choose a Claude subscription token, an Anthropic API key or an [OpenAI API key for Codex](configuration.md#codex-in-github-actions).
+No. Everything runs on GitHub's runners: Linux for Android, macOS for iOS. You need the `gh` CLI and a Claude subscription or API key, and `./setup.sh` (`.\setup.ps1` on Windows) does the rest.
 
 ## Will two runs give the same result?
 
@@ -24,7 +24,7 @@ No. Each agent explores, so two runs never take the same path: expect the same k
 
 ## Are my reports public?
 
-No. Public repositories have public logs, so the workflow encrypts reports, screenshots and videos before uploading them as artifacts. The selected model provider still receives screenshots and text during the run. Use test accounts, never real ones. More in [PRIVACY.md](../PRIVACY.md).
+No. The logs of a public repo are public, so reports, screenshots and videos are encrypted with your key before they leave the runner, and only you can decrypt them. Analytics hosts are blocked inside the phones. Use test accounts, never real ones. More in [PRIVACY.md](../PRIVACY.md).
 
 ## Can I test a closed-source app?
 

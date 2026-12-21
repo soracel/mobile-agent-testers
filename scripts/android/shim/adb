@@ -4,13 +4,6 @@
 # then runs the real adb unchanged.
 # The agent's tools and brief stay the same: scripts/ecr_trace.py reads the notes later.
 # Noting must never break a command: any failure to write is ignored.
-# A second local emulator could reuse the port while the model is thinking.
-# Verify the run-owned AVD before recording or dispatching a device operation.
-if [ -n "${ECR_AVD_NAME:-}" ]; then
-  avd=$("$ECR_REAL_ADB" -s "${ANDROID_SERIAL:?}" emu avd name) || exit 1
-  avd=${avd%%$'\n'*}
-  [ "${avd%$'\r'}" = "$ECR_AVD_NAME" ] || exit 1
-fi
 if [ -n "${ECR_ACTION_LOG:-}" ] && [ -z "${ECR_SHIM_QUIET:-}" ] && [ "${1:-}" = shell ]; then
   case "${2:-}" in input*|monkey*|am|"am "*)
     # An agent often taps several times after one look. The screen tree is then saved

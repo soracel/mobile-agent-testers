@@ -1,20 +1,10 @@
 #!/usr/bin/env bash
-# Runs once the emulator is up: checks that
+# Runs inside android-emulator-runner once the emulator is up: checks that
 # blocked hosts are unreachable, applies the persona's phone settings,
-# installs the app and hands the emulator to the selected agent. The agent's output
+# installs the app and hands the emulator to Claude Code. The agent's output
 # goes to results/ (encrypted later), never to the public log.
 set -uo pipefail
-# Only the kept-trace runner needs the secret containing all traces' typed values.
-export -n REPLAY_PARAMS
-source scripts/codex_runner/setup.sh android || exit 1
-if [ "${AGENT:-}" = codex ]; then
-  ANDROID_SERIAL=${ANDROID_SERIAL:-$(adb get-serialno)}
-  if [[ ! "$ANDROID_SERIAL" =~ ^emulator-[0-9]+$ ]]; then
-    echo "::error::Set ANDROID_SERIAL to the assigned Android emulator" >&3; exit 1
-  fi
-  export ANDROID_SERIAL
-fi
-adb wait-for-device || setup_failed
+adb wait-for-device
 mkdir -p "results/$PERSONA"
 # 1. Blocked hosts must not resolve to a real IP from inside the emulator
 for h in $BLOCK_HOSTS; do
@@ -26,7 +16,6 @@ if [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != "$LOCALE" ]; then
   adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
   adb shell "setprop persist.sys.locale $LOCALE; setprop ctl.restart zygote"; sleep 10; adb wait-for-device
   for i in $(seq 1 60); do [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
-  if [ "${AGENT:-}" = codex ] && [ "$(adb shell getprop persist.sys.locale | tr -d '\r')" != "$LOCALE" ]; then exit 1; fi
 fi
 # 3. App + persona settings. The package inside the APK wins over app_id
 # (which may be the iOS bundle id)
@@ -39,23 +28,15 @@ export APP_ID
 # named `x; id` would run `id` on the emulator, as root when `adb root` ran above.
 # scripts/device_state.py already refuses such a value; the same rule applies here.
 case "$APP_ID" in ""|*[!A-Za-z0-9._-]*) echo "::error::invalid app id from the APK or app_id: refusing to pass it to adb"; exit 1 ;; esac
-adb install -r -g app.apk || adb install -r app.apk || setup_failed
-adb shell settings put system font_scale "${FONT_SCALE:-1.0}" || setup_failed
-if [ "${THEME:-light}" = dark ]; then
-  adb shell cmd uimode night yes || setup_failed
-elif [ "${AGENT:-}" = codex ]; then
-  adb shell cmd uimode night no || setup_failed
-fi
-# High contrast text and color blindness filter. The workflow disables animations at boot.
+adb install -r -g app.apk || adb install -r app.apk
+adb shell settings put system font_scale "${FONT_SCALE:-1.0}"
+[ "${THEME:-light}" = dark ] && adb shell cmd uimode night yes
+# High contrast text and color blindness filter. Animations are already off on every emulator (disable-animations in the workflow).
 # Color blindness simulation is applied directly to screenshots in scripts/android/screen.py, since SurfaceFlinger's
 # display daltonizer does not affect `adb exec-out screencap`.
 A11Y=""
 if [ "${INCREASE_CONTRAST:-false}" = true ]; then
-  if adb shell settings put secure high_text_contrast_enabled 1; then
-    A11Y="$A11Y, high contrast text on"
-  else
-    setup_failed
-  fi
+  adb shell settings put secure high_text_contrast_enabled 1 && A11Y="$A11Y, high contrast text on"
 fi
 if [ -n "${COLOR_FILTER:-}" ]; then
   export COLOR_FILTER
@@ -75,17 +56,13 @@ if [ -n "${NETWORK:-}" ]; then
     else
       adb emu network speed full >/dev/null 2>&1 || true
       adb emu network delay none >/dev/null 2>&1 || true
-      setup_failed
       echo "Could not set $NETWORK network: persona runs without it"
     fi
   fi
 fi
-adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1 || setup_failed   # longitude first
-adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || setup_failed
+adb emu geo fix "${GEO#*,}" "${GEO%,*}" >/dev/null 2>&1   # longitude first
+adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 adb logcat -c; sleep 5
-if [ "${AGENT:-}" = codex ]; then
-  adb shell dumpsys window | grep -F 'mCurrentFocus=Window{' | grep -F " $APP_ID/" >/dev/null || exit 1
-fi
 # map=changes: what changed since the kept map of this app, with no model. The robot maps the app
 # (scripts/android/crawl.py), scripts/map_diff.py compares it with traces/<app>/map.json, then the
 # kept traces of replay_traces, if any, replay once each below: a trace that still passes went
@@ -109,12 +86,8 @@ fi
 if [ -n "${REPLAY_TRACES:-}" ]; then
   # repair: "3" or "3, public" (scripts/repair.py): proposals of the agent, checked by ecr repair
   REPAIR_N=$(printf '%s' "${REPAIR:-}" | tr -cd '0-9' | cut -c1); case "${REPAIR:-}" in *public*) export PUBLIC_PROPOSALS=true ;; esac
-  replay=(python3 scripts/replay_set.py)
-  if [ -n "$REPAIR_N" ] && [ "$REPAIR_N" != 0 ]; then
-    source scripts/mobile_agent.sh || exit 1
-    replay=(with_claude_credentials "${replay[@]}")
-  fi
-  REPLAY_PARAMS="${REPLAY_PARAMS:-}" "${replay[@]}" "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
+  [ -n "$REPAIR_N" ] && [ "$REPAIR_N" != 0 ] && { source scripts/llm_env.sh || exit 1; }
+  python3 scripts/replay_set.py "$REPLAY_TRACES" --persona "$PERSONA" --ecr .ecr --out "results/$PERSONA" \
     --times "${REPLAY_TIMES:-20}" --closed-group "${REPLAY_CLOSED_GROUP:-}" --apk app.apk --repair "${REPAIR_N:-0}" || true   # never fails the run
   echo "Replays finished, $(find "results/$PERSONA" -type f | wc -l) files"
   exit 0
@@ -142,9 +115,34 @@ fi
 # with robot+agent, an agent is called only when the robot met a form it could not pass.
 ECR_REAL_ADB="$(command -v adb)"
 export ECR_REAL_ADB
-DEVICE_TOOLS="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*)"
+# The app under test writes the text this agent reads, so a tool grant is a trust boundary.
+# Read is the files the briefs name (not the workspace: .git/config holds a token), writes stay
+# in results/. No `cat`: Read covers the same files.
+ALLOWED="Bash(adb:*),Bash(python3 scripts/android/screen.py:*),Bash(python3 scripts/android/type.py:*),Bash(sleep:*),Bash(ls:*),Bash(mkdir:*),Read(AGENT_BRIEF.md),Read(briefs/**),Read(personas.json),Read(bug_report.md),Read(results/**),Write(./results/**),Edit(./results/**)"
 SETTINGS="Device: ${DEVICE}, font scale x${FONT_SCALE:-1.0}, theme ${THEME:-light}${A11Y}, language $LOCALE."
 CODE=0
+# One agent: agent_run <model> <max turns> <prompt>. Claude Code, Codex CLI with model codex:<model>,
+# Gemini CLI with model gemini:<model> or OpenCode with model opencode:<provider>/<model> (scripts/llm_env.sh
+# sets AGENT_CLI): scripts/codex_agent.py, gemini_agent.py and opencode_agent.py give them the same commands and files.
+agent_run() {
+  if [ "${AGENT_CLI:-claude}" = codex ]; then
+    PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/codex_agent.py --model "${CODEX_MODEL:-}" --max-turns "$2" \
+      --allowed "$ALLOWED" --events results/agent-events.jsonl --prompt "$3" \
+      > results/agent-output.json 2> results/agent-errors.txt
+  elif [ "${AGENT_CLI:-claude}" = gemini ]; then
+    PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/gemini_agent.py --model "${GEMINI_MODEL:-}" --max-turns "$2" \
+      --allowed "$ALLOWED" --events results/agent-events.jsonl --prompt "$3" \
+      > results/agent-output.json 2> results/agent-errors.txt
+  elif [ "${AGENT_CLI:-claude}" = opencode ]; then
+    PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/opencode_agent.py --model "$OPENCODE_MODEL" --max-turns "$2" \
+      --allowed "$ALLOWED" --events results/agent-events.jsonl --prompt "$3" \
+      > results/agent-output.json 2> results/agent-errors.txt
+  else
+    PATH="$PWD/scripts/android/shim:$PATH" claude -p "$3" \
+      --model "$1" --max-turns "$2" --output-format json --tools "$AGENT_TOOLS" --allowedTools "$ALLOWED" --system-prompt "$AGENT_SYSTEM_PROMPT" \
+      > results/agent-output.json 2> results/agent-errors.txt
+  fi
+}
 # The map maker's agent, for the forms the robot could not pass: map_agent <model> <folder>
 map_agent() {
   local model=$1 dir=$2
@@ -152,10 +150,9 @@ map_agent() {
   ECR_ACTION_LOG="$PWD/$dir/actions.tsv"; export ECR_ACTION_LOG; : > "$ECR_ACTION_LOG"
   adb shell am force-stop "$APP_ID"; adb shell pm clear "$APP_ID" >/dev/null   # a clean start, as the trace's launchApp
   adb shell monkey -p "$APP_ID" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6
-  PATH="$PWD/scripts/android/shim:$PATH" run_mobile_agent \
-    "Read briefs/map.md and personas.json. A robot with no model already mapped this app: results/$PERSONA/report.md lists the screens it found and, under 'Forms the robot could not pass', the forms where it stopped. Do not map again what it found: go to each of those forms, find what they need to go further (test data only) and map the screens behind them. Your folder is $dir: take screenshots with python3 scripts/android/screen.py $dir NN, and write report.md and findings.json there. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS" \
-    "$DEVICE_TOOLS" "$model" 200
+  agent_run "$model" 200 "Read briefs/map.md and personas.json. A robot with no model already mapped this app: results/$PERSONA/report.md lists the screens it found and, under 'Forms the robot could not pass', the forms where it stopped. Do not map again what it found: go to each of those forms, find what they need to go further (test data only) and map the screens behind them. Your folder is $dir: take screenshots with python3 scripts/android/screen.py $dir NN, and write report.md and findings.json there. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS"
   CODE=$?
+  python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
   python3 scripts/ecr_trace.py "$dir" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true
 }
 case "${MAP:-none}" in
@@ -163,11 +160,12 @@ case "${MAP:-none}" in
     PATH="$PWD/scripts/android/shim:$PATH" python3 scripts/android/crawl.py "results/$PERSONA" --app-id "$APP_ID" --persona "$PERSONA" || true
     BLOCKED=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1])).get("blocked", [])))' "results/$PERSONA/findings.json" 2>/dev/null || echo 0)
     if [ "$MAP" != robot ] && [ "$BLOCKED" -gt 0 ]; then
-      source scripts/mobile_agent.sh || exit 1
+      source scripts/llm_env.sh || exit 1
       AGENT_DIR="results/$PERSONA/agent"
       # robot+haiku: Haiku tries the forms first; the model input (Sonnet by default) is
       # called only when Haiku opened no screen the robot had not found
-      if [ "$MAP" = robot+haiku ] && [ -z "${LLM_BASE_URL:-}" ] && [ "${MODEL:-sonnet}" != haiku ]; then
+      # (with Codex or OpenCode, no Haiku step: the model input does it all)
+      if [ "$MAP" = robot+haiku ] && [ -z "${LLM_BASE_URL:-}" ] && [ "${MODEL:-sonnet}" != haiku ] && [ "${AGENT_CLI:-claude}" = claude ]; then
         map_agent haiku "$AGENT_DIR"
         NEW=$(python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --new-by-agent 2>/dev/null || echo 0)
         if [ "${NEW:-0}" -gt 0 ]; then
@@ -185,15 +183,13 @@ case "${MAP:-none}" in
     fi
     python3 scripts/map_stats.py "results/$PERSONA" --agent-output results/agent-output.json --haiku-output results/agent-output-haiku.json || true ;;
   *)
-    source scripts/mobile_agent.sh || exit 1
+    source scripts/llm_env.sh || exit 1
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
-    if [ "${AGENT:-}" = codex ]; then trap - EXIT; fi
-    PATH="$PWD/scripts/android/shim:$PATH" run_mobile_agent \
-      "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)." \
-      "$DEVICE_TOOLS"
+    agent_run "${MODEL:-sonnet}" 400 "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)."
     CODE=$?
+    python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
     python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run
     # When traces are kept for this persona and app (traces/<app>/<persona>/): did the agent reach their last screen?
     python3 scripts/goal_check.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" || true
@@ -211,4 +207,3 @@ if [ "${REPLAY_PATH:-false}" = true ]; then
   done
 fi
 echo "Agent finished (exit $CODE), $(find "results/$PERSONA" -type f | wc -l) files"
-if [ "${AGENT:-}" = codex ] && [ "$CODE" != 0 ]; then exit 1; fi

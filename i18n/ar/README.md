@@ -15,9 +15,12 @@
 
 **[أمثلة](docs/examples.md)** · **[عرض تجريبي للوحة التحكم](https://pierridotite.github.io/mobile-agent-testers/)** · **[مقارنة](../../docs/compare.md)** · **[الأسئلة الشائعة](docs/faq.md)** · **[الشخصيات](../../personas.json)** · **[المساهمة](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · العربية · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · العربية · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>جزء من أدوات اختبار الوكلاء المبنية على ECR: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [الصفحة الرئيسية](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,21 +28,20 @@
 
 </div>
 
-> [!TIP]
-> **هل تختبر موقعًا إلكترونيًا؟** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) يشغّل من Claude Code مختبِرين يتقمّصون شخصيات في متصفحات الحاسوب والهاتف، ويحوّل كل مسار إلى اختبار Playwright.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="فيديو الإطلاق، 26 ثانية. أولًا، تسجيلات شاشة حقيقية لعشرين مختبِرًا بالذكاء الاصطناعي يستخدمون LocalSend في الوقت نفسه: 10 محاكيات Android و10 محاكيات iOS بأربع عشرة لغة، ويعرض كل هاتف عدد المشكلات التي أبلغ عنها، 103 في المجموع. ثم خريطة لوحة التحكم للتطبيق التجريبي: كل الشاشات، ومسار ملوّن لكل مختبِر، وخطأ يتحول إلى اختبار، ومسار يُعاد تشغيله بلا نموذج. يفتح الفيديو مع الصوت." width="100%"></a><br>
 <sub>الهواتف تسجيلات شاشة حقيقية لتشغيل LocalSend؛ والخريطة هي لوحة التحكم على <a href="../../demo-app/">التطبيق التجريبي</a>. <a href="../../assets/launch-video.mp4">الفيديو مع الصوت (MP4)</a> · <a href="../../assets/localsend-20.mp4">الهواتف العشرون، التسجيل الكامل</a> · <a href="../../docs/runs/localsend-20.md">التشغيل، جهازًا جهازًا</a></sub></p>
 
-لا حاجة إلى كتابة سكربتات اختبار. كل مختبِر هو وكيل Claude Code له محاكي iOS
+**باختصار.** لا حاجة إلى كتابة سكربتات اختبار. كل مختبِر هو وكيل Claude Code له محاكي iOS
 أو محاكي Android خاص به على GitHub Actions. يتقمّص شخصية (iPhone SE
 بالسويدية بأكبر حجم للنص، Pixel 7 بخط 200%، iPad بالألمانية، العربية
 من اليمين إلى اليسار...)، ويستخدم تطبيقك كمستخدم جديد (أو يمرّ بالميزة التي
 توجّهه إليها) ثم يكتب تقرير أخطاء مع لقطات شاشة. يدعم Flutter وReact Native وExpo وKotlin وSwift الأصليين وKotlin
 Multiplatform وCapacitor و.NET MAUI.
 
-خوادم GitHub مجانية للمستودعات العامة. لا تدفع إلا ثمن النموذج، عبر
-اشتراك Claude أو مفتاح API: من نحو 0.15 إلى 0.55 دولار لكل هاتف في [هذه التشغيلات](../../docs/runs/).
+**ما ليس عليه.** لا يحل محل اختبارات E2E للدفع أو تسجيل الدخول أو سلامة البيانات: تشغيلات الوكلاء ليست حتمية وقد تكون النتيجة خاطئة، لذا اجعلها غير مانعة في خط CI. لا يضمن التغطية، وليس اختبارًا لأداء تطبيقك أو أمانه، ولا يعمل دون صيانة: الموجزات والمسارات المحفوظة تتبع تطبيقك. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **هل تختبر موقعًا إلكترونيًا؟** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) يشغّل من Claude Code مختبِرين يتقمّصون شخصيات في متصفحات الحاسوب والهاتف، ويحوّل كل مسار إلى اختبار Playwright.
 
 ## البدء السريع
 
@@ -67,6 +69,31 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 في التطبيق التجريبي [11 خطأً مزروعًا عمدًا](../../demo-app/BUGS.md). في [تشغيل واحد](../../docs/runs/)، وجد المختبِرون الأربعة 9 منها (من دقيقتين إلى 7 دقائق لكل وكيل، ونحو 21 دقيقة للتشغيل كله مع البناء)، إضافة إلى مشكلات حقيقية لم يزرعها أحد (زر تحت شريط التنقل في Android، وعدم الاحتفاظ بأي بيانات بعد إعادة التشغيل). استهلاك النموذج: 0.87 دولار للأربعة.
 
 </details>
+
+## التكلفة والوقت والحدود
+
+قيست على وكلاء Sonnet الثلاثين في أكبر تشغيلين منشورين ([LocalSend](../../docs/runs/localsend-20.md)، [AnkiDroid](../../docs/runs/ankidroid-10.md))، مع احتساب كل وكيل:
+
+- **استخدام النموذج لكل هاتف:** الوسيط 0.27 دولار، والمئين التسعون 0.48 دولار، والأعلى 0.56 دولار. منذ تقليص الذاكرة المؤقتة والأدوات في ديسمبر، يكلف وكلاء LocalSend أنفسهم 0.14 دولار لكل وكيل ([صفحة التكلفة](../../docs/runs/cost-2026-12.md)). مع اشتراك Claude يُحتسب ذلك من استخدام خطتك.
+- **وقت الوكيل لكل هاتف:** الوسيط 4 دقائق، والمئين التسعون 8 دقائق، إضافة إلى البناء وإقلاع كل جهاز. مشغلات GitHub مجانية للمستودعات العامة؛ في المستودع الخاص تُحتسب دقيقة macOS عشر دقائق.
+- **قواعد التوقف:** 400 دور كحد أقصى لكل وكيل، و120 دقيقة لكل مهمة، والمضيفات المذكورة في `block_hosts` محجوبة داخل الهاتف.
+- **التشغيلات المكررة:** كلّف تشغيل الشخصيات العشر نفسها مرتين 2.19 $ و2.08 $؛ وأعطت المسارات المحفوظة، عند إعادة تشغيلها على نسخة لم تتغير، ما سجّلته 137 مرة من 140؛ والتقارير التي جاءت من إعداد الاختبار لا من التطبيق: 4 من 103 على LocalSend و17 من 83 على AnkiDroid. أما هل يجد تشغيلان الأخطاء نفسها فلم يُقَس بعد. كل رقم مع تشغيله: [سجل الموثوقية](../../docs/reliability.md) (بالإنجليزية).
+
+ما الذي يتعطل في الغالب، وكيف تظهر كل حالة في صفحة التشغيل بدل أن تمر بصمت: [docs/failure-modes.md](../../docs/failure-modes.md). إعادة تشغيل مسار الوكيل تجريبية: نجح 4 من 10 من المرة الأولى على LocalSend، و0 من 10 على AnkiDroid، حيث توقفها شاشة لا تظهر إلا عند أول تشغيل.
+
+## الأمان والبيانات
+
+يُعامل التطبيق قيد الاختبار على أنه غير موثوق. لا يستطيع كل وكيل إلا استخدام أدوات موجزه (`adb` على محاكيه الخاص الذي يُرمى بعد الاستخدام، وبرنامج لقطات الشاشة، وبرنامج الكتابة) والكتابة تحت `results/` فقط. تُشفَّر التقارير ولقطات الشاشة والمسارات على المشغل بمفتاحك العام؛ ولا يعرض السجل العام إلا الأعداد والحالات. لا يوجد خادم ولا يُضاف شيء إلى تطبيقك. المكونات وحدود الثقة: [docs/architecture.md](../../docs/architecture.md). للإبلاغ عن ثغرة: [SECURITY.md](../../SECURITY.md).
+
+الأداة تختبر نفسها أيضًا: 421 اختبارًا دون اتصال على Python 3.9 و3.13 عند كل push، منها نحو 90 على هذه الحدود (الروابط الرمزية و`..` في الأرشيفات، وكيانات XML، والأسرار التي لا تظهر أبدًا في سطر الأوامر، والأدوات المسموح بها للوكلاء). [docs/self-tests.md](../../docs/self-tests.md)
+
+## اعتماده
+
+1. **في الظل:** شغّله يدويًا أو وفق جدول على بناء إصدار، خارج خط CI لديك. اقرأ التقارير وقرر هل تستحق التكلفة.
+2. **الفرز:** احتفظ بالشخصيات التي وجدت مشكلات حقيقية، واكتب موجزًا لميزاتك الأساسية، وحوّل النتائج المؤكدة إلى issues ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **الترجمة وإعادة التشغيل** (Android، تجريبي): الخلل الذي يستحق الحفظ يصبح تدفق [Maestro](https://maestro.dev) يُعاد تشغيله دون نموذج ([docs/replay.md](../../docs/replay.md)).
+
+الإصدارات المدعومة (Python، ومستويات API للمحاكي، وiOS، وXcode، وMaestro، وPlaywright، وClaude Code) وطريقة التحديث: [docs/support.md](../../docs/support.md). لإزالته، احذف المستودع وأسراره؛ تبقى التقارير والنتائج والتدفقات المترجمة قابلة للقراءة دونه ([تكلفة الخروج](../../docs/support.md#exit-cost)).
 
 ## ماذا يفعل
 
@@ -104,8 +131,12 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 
 تتبع الآثار صيغة Explore-Compile-Replay (ECR)، وهي صيغتي المفتوحة التي تحوّل مسار الوكيل إلى تدفّق [Maestro](https://maestro.dev). على Android فقط حاليًا. لـECR مستودعه الخاص وورقة بحثية قاست أداءه على LocalSend بآثار سجّلها هؤلاء المختبرون: لم ينتهِ أي تراجع مُدخَل باللون الأخضر، وقُبل إصلاح من خطوة واحدة لـ25 من أصل 26 أثرًا تعطّلت بسبب نص أُعيدت صياغته.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="افتح Explore-Compile-Replay على GitHub: المواصفة والورقة البحثية وراء كل إعادة تشغيل" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">اقرأ الورقة</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">استشهد بها (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">استشهد بها (BibTeX)</a></sub>
+</p>
 
 ## تشغيلات حقيقية
 
@@ -123,6 +154,8 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 </details>
 
 من أخطاء LocalSend الستة والأربعين، 34 خطأً لا علاقة لها بحجم النص أو بإمكانية الوصول: تدفّقات معطّلة، وإخفاقات صامتة، وترجمات ناقصة، وتخطيطات الأجهزة اللوحية. لقطات الشاشة، وكل النتائج، والأوامر لإعادة تشغيلها: [docs/examples.md](docs/examples.md).
+
+**اختبرت تطبيقك؟** [أضفه إلى هذه القائمة](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): التطبيق، والهواتف، وما وجده الوكلاء، ورابط عام (تشغيلك، أو المشكلة التي فتحتها في مستودع التطبيق). التطبيقات التي أُبلغ عن خطأ فيها لمطوّريها تأتي أولًا. بعد إدراجه، ضع [الشارة](../../docs/share.md#the-badge) في ملف README الخاص بك.
 
 ## المساهمة
 

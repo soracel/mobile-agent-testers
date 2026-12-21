@@ -15,9 +15,12 @@
 
 **[Примеры](docs/examples.md)** · **[Демо дашборда](https://pierridotite.github.io/mobile-agent-testers/)** · **[Сравнение](../../docs/compare.md)** · **[FAQ](docs/faq.md)** · **[Персоны](../../personas.json)** · **[Участие](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · Русский · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · Русский · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>Часть семейства агентов-тестировщиков на основе ECR: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [главная страница](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,22 +28,20 @@
 
 </div>
 
-> [!TIP]
-> **Тестируете сайт?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) запускает из Claude Code тестировщиков, играющих персон, в браузерах компьютера и телефона и превращает каждый путь в тест Playwright.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Видео запуска, 26 секунд. Сначала реальные записи экрана 20 ИИ-тестировщиков, одновременно использующих LocalSend: 10 эмуляторов Android и 10 симуляторов iOS на 14 языках, каждый телефон показывает число найденных проблем, всего 103. Затем карта демо-приложения в дашборде: каждый экран, цветная дорожка для каждого тестировщика, баг, превращённый в тест, и путь, воспроизведённый без модели. Открывает видео со звуком." width="100%"></a><br>
 <sub>Телефоны — это реальные записи экрана прогона на LocalSend; карта — это дашборд на <a href="../../demo-app/">демо-приложении</a>. <a href="../../assets/launch-video.mp4">Видео со звуком (MP4)</a> · <a href="../../assets/localsend-20.mp4">Все 20 телефонов, полная запись</a> · <a href="../../docs/runs/localsend-20.md">Прогон, по каждому устройству</a></sub></p>
 
-Никаких тестовых скриптов писать не нужно. Каждый тестировщик — это агент Claude Code
+**Коротко.** Никаких тестовых скриптов писать не нужно. Каждый тестировщик — это агент Claude Code
 со своим симулятором iOS или эмулятором Android в GitHub Actions. Он играет персону
 (iPhone SE на шведском с самым крупным шрифтом, Pixel 7 при 200%, iPad на немецком,
 арабский справа налево...), пользуется вашим приложением как новый пользователь (или
 проходит указанную вами функцию) и пишет отчёт о багах со скриншотами. Flutter, React
 Native, Expo, нативные Kotlin и Swift, Kotlin Multiplatform, Capacitor и .NET MAUI.
 
-Раннеры GitHub бесплатны для публичных репозиториев. Вы платите только за модель, со
-своей подпиской Claude или API-ключом: примерно $0.15–$0.55 за телефон в [этих
-прогонах](../../docs/runs/).
+**Чем это не является.** Это не замена E2E-тестам платежей, входа или целостности данных: запуски агентов недетерминированы, и находка может оказаться ложной, поэтому не делайте их блокирующими. Это не гарантия покрытия, не тест производительности или безопасности вашего приложения и не инструмент без обслуживания: брифы и сохранённые трассы нужно обновлять вместе с приложением. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **Тестируете сайт?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) запускает из Claude Code тестировщиков, играющих персон, в браузерах компьютера и телефона и превращает каждый путь в тест Playwright.
 
 ## Быстрый старт
 
@@ -68,6 +69,31 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 В демо-приложении [11 намеренных багов](../../demo-app/BUGS.md). В [одном прогоне](../../docs/runs/) 4 демо-тестировщика нашли 9 из них (от 2 до 7 минут на агента, около 21 минуты на весь прогон, включая сборки), плюс реальные проблемы, которые никто не закладывал (кнопка под навигационной панелью Android, данные не сохраняются после перезапуска). Расход модели: $0.87 за всех четверых.
 
 </details>
+
+## Стоимость, время и ограничения
+
+Измерено на всех 30 агентах Sonnet двух крупнейших опубликованных запусков ([LocalSend](../../docs/runs/localsend-20.md), [AnkiDroid](../../docs/runs/ankidroid-10.md)):
+
+- **Расход модели на телефон:** медиана 0,27 $, 90-й перцентиль 0,48 $, максимум 0,56 $. После декабрьского сокращения кэша и инструментов те же агенты LocalSend стоят 0,14 $ каждый ([страница о стоимости](../../docs/runs/cost-2026-12.md)). С подпиской Claude это идёт в счёт лимита вашего плана.
+- **Время агента на телефон:** медиана 4 минуты, 90-й перцентиль 8 минут, плюс сборка и запуск каждого устройства. Раннеры GitHub бесплатны для публичных репозиториев; в приватном репозитории минута macOS считается за десять.
+- **Правила остановки:** не больше 400 ходов на агента, 120 минут на job, хосты из `block_hosts` блокируются внутри телефона.
+- **Повторные запуски:** те же 10 персон, запущенные дважды, стоили 2,19 $ и 2,08 $; сохранённые пути, воспроизведённые на неизменной сборке, дали записанный результат 137 раз из 140; отчёты, вызванные настройкой теста, а не приложением: 4 из 103 на LocalSend, 17 из 83 на AnkiDroid. Находят ли два запуска одни и те же баги, пока не измерено. Каждое число со своим запуском: [журнал надёжности](../../docs/reliability.md) (на английском).
+
+Что ломается чаще всего и как каждый случай отображается на странице запуска, а не проходит молча: [docs/failure-modes.md](../../docs/failure-modes.md). Повтор пути агента экспериментален: на LocalSend с первого раза прошли 4 из 10, на AnkiDroid 0 из 10, там их останавливает экран, который появляется только при первом запуске.
+
+## Безопасность и данные
+
+Тестируемое приложение считается недоверенным. Каждый агент может использовать только инструменты своего брифа (`adb` на собственном одноразовом эмуляторе, скрипт снимков экрана, скрипт ввода текста) и писать только в `results/`. Отчёты, снимки экрана и трассы шифруются на раннере вашим открытым ключом; публичный лог показывает только количества и статусы. Сервера нет, и в ваше приложение ничего не добавляется. Компоненты и границы доверия: [docs/architecture.md](../../docs/architecture.md). Сообщить об уязвимости: [SECURITY.md](../../SECURITY.md).
+
+Инструмент тестирует и себя: 421 офлайн-тест на Python 3.9 и 3.13 при каждом push, около 90 из них на эти границы (симлинки и `..` в архивах, XML-сущности, секреты никогда не попадают в командную строку, разрешённые агентам инструменты). [docs/self-tests.md](../../docs/self-tests.md)
+
+## Как внедрить
+
+1. **В тени:** запускайте вручную или по расписанию на релизной сборке, вне вашего пайплайна. Прочитайте отчёты и решите, стоят ли они своих денег.
+2. **Разбор:** оставьте персонажей, нашедших настоящие проблемы, напишите бриф для ключевых функций и превратите подтверждённые находки в issue ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **Компиляция и повтор** (Android, экспериментально): баг, который стоит сохранить, становится потоком [Maestro](https://maestro.dev), который воспроизводится без модели ([docs/replay.md](../../docs/replay.md)).
+
+Поддерживаемые версии (Python, уровни API эмулятора, iOS, Xcode, Maestro, Playwright, Claude Code) и обновление: [docs/support.md](../../docs/support.md). Чтобы убрать инструмент, удалите репозиторий и его секреты; отчёты, находки и скомпилированные потоки остаются читаемыми без него ([цена выхода](../../docs/support.md#exit-cost)).
 
 ## Что это делает
 
@@ -105,8 +131,12 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 
 Трассы следуют формату Explore-Compile-Replay (ECR), моему открытому формату, который компилирует путь агента в поток [Maestro](https://maestro.dev). Пока только Android. У ECR есть свой репозиторий и статья, где он измерен на LocalSend на трассах, записанных этими тестировщиками: ни одна внесённая регрессия не закончилась зелёным, а ремонт в один шаг был принят для 25 из 26 трасс, сломанных переформулированным текстом.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="Открыть Explore-Compile-Replay на GitHub: спецификация и статья, на которых держится каждый повтор" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">Читать статью</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">Цитировать (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Цитировать (BibTeX)</a></sub>
+</p>
 
 ## Реальные прогоны
 
@@ -124,6 +154,8 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 </details>
 
 34 из 46 багов LocalSend не имели отношения к размеру текста или доступности: сломанные сценарии, молчаливые сбои, отсутствующие переводы, макеты для планшетов. Скриншоты, каждая находка и команды для их повторения: [docs/examples.md](docs/examples.md).
+
+**Проверили своё приложение?** [Добавьте его в этот список](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): приложение, телефоны, что нашли агенты, и публичная ссылка (ваш прогон или issue, открытый в репозитории приложения). Приложения с багом, о котором сообщили авторам, идут первыми. Когда оно попадёт в список, поставьте [значок](../../docs/share.md#the-badge) в свой README.
 
 ## Участие
 

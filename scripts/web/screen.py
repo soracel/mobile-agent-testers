@@ -17,12 +17,18 @@ import color_filter
 KINDS = ("field", "button", "text")
 
 
+def _one_line(text):
+    return " ".join(str(text).split())
+
+
 def lines(state, png):
     """What the agent reads after the screenshot, from the browser's answer."""
     w, h = state["w"], state["h"]
+    url = _one_line(state["url"])
+    title = _one_line(state["title"])[:70]
     out = [
         f"screenshot: {png} ({w}x{h} CSS px; positions on the image = positions to tap)",
-        f'page: {state["url"]} "{state["title"][:70]}"',
+        f'page: {url} "{title}"',
     ]
     if state["max"]:
         out.append(f"scrolled {state['scroll']} of {state['max']} px ({round(100 * state['scroll'] / state['max'])}%)")
@@ -43,12 +49,15 @@ def lines(state, png):
         if line not in seen:  # nested elements often read the same
             seen.add(line)
             out.append(line)
-    check = a11y.web(state["elements"], w, h)
-    if check:
-        out.append(check)
+    try:
+        check = a11y.web(state["elements"], w, h)
+        if check:
+            out.append(check)
+    except Exception:  # the check must never break seeing the screen
+        pass
     if state.get("events"):
         out.append("SINCE THE LAST SCREENSHOT:")
-        out.extend("  " + e for e in state["events"])
+        out.extend("  " + _one_line(e) for e in state["events"])
     return out
 
 

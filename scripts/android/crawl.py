@@ -128,7 +128,8 @@ def control_key(c):
 
 def dangerous(c):
     name = c["label"].strip()
-    return name.lower() in DANGER_EXACT or bool(DANGER.search(name)) or bool(DANGER.search(c["id"].replace("_", " ")))
+    ident = re.sub(r"([a-z])([A-Z])", r"\1 \2", c["id"].replace("_", " "))
+    return name.lower() in DANGER_EXACT or bool(DANGER.search(name)) or bool(DANGER.search(ident))
 
 
 class Phone:
