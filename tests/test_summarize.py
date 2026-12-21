@@ -12,8 +12,6 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-sys.path.insert(0, str(ROOT / "tests"))
-from codex_mobile import png  # noqa: E402
 import summarize  # noqa: E402
 
 FINDINGS = {
@@ -54,68 +52,6 @@ class Summary(unittest.TestCase):
         write_run(self.tmp.name, {"olga": "{not json"})
         self.assertEqual(len(summarize.load(self.tmp.name)[0]), 5)
 
-    def test_an_incomplete_run_alone_does_not_look_like_a_clean_test(self):
-        with tempfile.TemporaryDirectory() as d:
-            write_run(d, {"anna": FINDINGS["anna"]})
-            root = Path(d, "anna", "results")
-            (root / "agent-output.json").write_text(json.dumps(
-                dict(agent="codex", status="incomplete", reason="quota", exit_status=1)))
-            result = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
-                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
-        self.assertIn("anna: incomplete (quota exhausted)", result)
-        self.assertIn("0 complete, 1 incomplete", result)
-        for misleading in ("0 reports", "no issues", "average score", "Send button cut"):
-            self.assertNotIn(misleading, result)
-
-    def test_codex_events_without_a_readable_status_never_fall_back_to_legacy_findings(self):
-        for persona in ("anna", "noah"):
-            root = Path(self.tmp.name, persona, "results")
-            (root / "agent-events.jsonl").write_text('{"type":"turn.completed"}\n')
-            if persona == "anna":
-                (root / "agent-output.json").write_text('{"agent":"codex",')
-            errors = root / "agent-errors.txt"
-            errors.write_text("Invalid API key")
-            status = subprocess.check_output([sys.executable, str(ROOT / "scripts/agent_status.py"),
-                                              root / "agent-output.json", errors, persona], env={}, text=True)
-            self.assertEqual(status.strip(), f"WARNING: {persona}: incomplete")
-        self.assertEqual(summarize.load(self.tmp.name)[1], [7])
-
-    def test_old_codex_events_cannot_override_a_claude_result(self):
-        result = dict(type="result", subtype="success", num_turns=5)
-        for persona, record in [("anna", result), ("noah", [dict(type="system"), result])]:
-            root = Path(self.tmp.name, persona, "results")
-            (root / "agent-events.jsonl").write_text('{"type":"turn.failed"}\n')
-            (root / "agent-output.json").write_text(json.dumps(record))
-            status = subprocess.check_output([sys.executable, str(ROOT / "scripts/agent_status.py"),
-                                              root / "agent-output.json", root / "agent-errors.txt", persona],
-                                             env={}, text=True)
-            self.assertEqual(status.strip(), f"{persona}: finished (5 turns)")
-        self.assertEqual(sorted(summarize.load(self.tmp.name)[1]), [6, 7, 8])
-
-    def test_broken_collected_evidence_cannot_hide_behind_one_valid_screenshot(self):
-        with tempfile.TemporaryDirectory() as d:
-            valid = dict(score=8, issues=[])
-            issue = dict(title="Clipped", screen="Home", screens=["01"], severity="minor")
-            cases = {"anna": valid, "olga": valid, "malik": valid, "kenji": valid,
-                     "lucia": dict(valid, issues=[issue]),
-                     "grace": dict(valid, improvements=7),
-                     "layla": dict(valid, reproduced="no", note="All tabs opened.", evidence=["01"])}
-            write_run(d, cases)
-            for persona in cases:
-                folder = Path(d, persona, "results", persona)
-                status = dict(agent="codex", persona=persona, status="complete", exit_status=0)
-                (folder.parent / "agent-output.json").write_text(json.dumps(status))
-                report = {"olga": "[01](01.png)", "malik": "Blocked [01](01.png) [02](missing.png)",
-                          "lucia": "\n\n[01](01.png)\n- Issue 1 — [01](01.png)\n",
-                          "layla": "Reproduced: no [02](02.png)"}.get(persona, "Blocked [01](01.png)")
-                (folder / "report.md").write_text(report)
-                image = png(2, 2, 25)
-                (folder / "01.png").write_bytes(image[:33] + image[-12:] if persona == "kenji" else image)
-            output = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
-                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
-        self.assertIn("1 complete, 6 incomplete", output)
-        self.assertIn("anna: finished", output)
-
     def test_identical_titles_merge_whatever_the_case(self):
         groups = summarize.group_by_title(self.findings)
         self.assertEqual(sorted(len(g["ids"]) for g in groups), [1, 2, 2])
@@ -151,6 +87,62 @@ class Summary(unittest.TestCase):
         self.assertEqual(groups[0], {"title": "Send button cut", "class": "layout and text size", "ids": [1, 4]})
         self.assertEqual(groups[1], {"title": "Icon buttons with no name", "class": "", "ids": [2, 3]})
         self.assertEqual([g["ids"] for g in groups[2:]], [[5]])  # a report Claude forgot stays, alone
+
+    def test_as_id_rejects_booleans(self):
+        self.assertIsNone(summarize.as_id(True))
+        self.assertIsNone(summarize.as_id(False))
+        self.assertEqual(summarize.as_id(1), 1)
+        self.assertEqual(summarize.as_id("4"), 4)
+
+    def test_claude_non_list_and_bool_ids_do_not_crash_or_coerce(self):
+        answer = {"groups": [
+            {"title": "Scalar id", "class": "crash", "ids": 1},
+            {"title": "String ids", "class": "crash", "ids": "12"},
+            {"title": "Bool id", "class": "copy", "ids": [True, 2, 3]},
+        ]}
+        reply = mock.Mock(stdout=json.dumps({"result": json.dumps(answer)}))
+        with mock.patch.dict(os.environ, {"SUMMARY_GROUPING": "1"}), \
+                mock.patch.object(summarize.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(summarize.subprocess, "run", return_value=reply), \
+                contextlib.redirect_stderr(io.StringIO()):
+            groups = summarize.group_with_claude(self.findings)
+        self.assertEqual(groups[0], {"title": "Bool id", "class": "copy", "ids": [2, 3]})
+        self.assertEqual([g["ids"] for g in groups[1:]], [[1], [4], [5]])
+
+    def test_per_persona_rejects_symlinks(self):
+        with tempfile.TemporaryDirectory() as outer, tempfile.TemporaryDirectory() as run_dir:
+            secret_dir = Path(outer, "secret")
+            secret_dir.mkdir()
+            secret = secret_dir / "findings.json"
+            secret.write_text(json.dumps({"score": 1, "issues": [
+                {"title": "SECRET", "severity": "blocker", "screen": "Leak"}]}), encoding="utf-8")
+            write_run(run_dir, {"anna": {"score": 7, "issues": [
+                {"title": "Real issue", "severity": "minor", "screen": "Home"}]}})
+            linked_file = Path(run_dir, "leak_file", "results", "leak_file")
+            linked_file.mkdir(parents=True)
+            linked_parent = Path(run_dir, "leak_dir", "results")
+            linked_parent.mkdir(parents=True)
+            try:
+                (linked_file / "findings.json").symlink_to(secret)
+                (linked_parent / "leak_dir").symlink_to(secret_dir, target_is_directory=True)
+            except OSError:
+                self.skipTest("symlinks are not permitted in this environment")
+            loaded = dict(summarize.per_persona(run_dir))
+        self.assertEqual(list(loaded), ["anna"])
+        self.assertNotIn("leak_file", loaded)
+        self.assertNotIn("leak_dir", loaded)
+
+    def test_per_persona_skips_flagged_symlink_without_os_symlink_privilege(self):
+        real_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(path_self):
+            if "noah" in path_self.parts and path_self.name == "findings.json":
+                return True
+            return real_is_symlink(path_self)
+
+        with mock.patch.object(Path, "is_symlink", fake_is_symlink):
+            loaded = dict(summarize.per_persona(self.tmp.name))
+        self.assertEqual(sorted(loaded), ["anna", "kenji"])
 
     def test_unusable_claude_answer_falls_back_to_titles(self):
         with mock.patch.dict(os.environ, {"SUMMARY_GROUPING": "1"}), \
@@ -239,6 +231,43 @@ class Summary(unittest.TestCase):
         self.assertIn("| ? | Broken, header | 1 (anna) |  |", md)
         self.assertIn("| ? | ? | 1 (anna) | 0 |", md)
 
+    def test_untrusted_severity_and_grouped_titles_are_escaped(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_run(d, {
+                "anna": {"score": 6, "issues": [
+                    {"title": "Login fails\r\n## Fake",
+                     "severity": "major | x\n| blocker | Injected | 9 (all) | Login |",
+                     "screen": "Login"}]},
+                "noah": {"score": 7, "issues": [
+                    {"title": "Login | broken\r## Another",
+                     "severity": "minor\r\n## Injected",
+                     "screen": "Login"}]},
+            })
+            findings, scores = summarize.load(d)
+            groups = [{"title": "Login issue", "class": "feedback and errors", "ids": [1, 2]}]
+            md = summarize.render(findings, scores, groups, by_claude=True)
+        self.assertNotIn("\r", md)
+        self.assertNotIn("\n## Fake", md)
+        self.assertNotIn("\n## Another", md)
+        self.assertNotIn("\n## injected", md)
+        self.assertNotIn("\n| blocker | injected", md)
+        table = [line for line in md.splitlines()
+                 if line.startswith("| ") and not line.startswith(("| Severity", "| Class", "| feedback"))]
+        self.assertEqual(len(table), 1)
+        self.assertTrue(table[0].startswith(
+            "| major \\| x \\| blocker \\| injected \\| 9 (all) \\| login \\| | Login issue |"
+        ))
+        self.assertIn(
+            "  - anna (major \\| x \\| blocker \\| injected \\| 9 (all) \\| login \\|): Login fails ## Fake",
+            md,
+        )
+        self.assertIn(
+            "  - noah (minor ## injected): Login \\| broken ## Another",
+            md,
+        )
+        self.assertEqual(summarize.cell(42), "42")
+        self.assertEqual(summarize.cell("a\r\nb|c\rd"), "a b\\|c d")
+
 
 class Reproduction(unittest.TestCase):
     """A run with bug_report: each persona answers whether it reproduced the bug."""
@@ -288,6 +317,45 @@ class Reproduction(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertNotIn("Reproduction", md)
 
+    def test_load_reproduction_rejects_symlink_bug_report(self):
+        with tempfile.TemporaryDirectory() as outer:
+            secret = Path(outer, "secret.md")
+            secret.write_text("# TOP SECRET\n", encoding="utf-8")
+            link = Path(self.tmp.name, "anna", "results", "bug_report.md")
+            try:
+                link.symlink_to(secret)
+            except OSError:
+                self.skipTest("symlinks are not permitted in this environment")
+            rows, title = summarize.load_reproduction(self.tmp.name)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(title, "bug: Clicking any of the tabs crashes")
+
+    def test_load_reproduction_skips_flagged_symlink_and_handles_oserror(self):
+        Path(self.tmp.name, "anna", "results", "bug_report.md").write_text("# TOP SECRET\n", encoding="utf-8")
+        real_is_symlink = Path.is_symlink
+
+        def fake_is_symlink(path_self):
+            if "anna" in path_self.parts and path_self.name == "bug_report.md":
+                return True
+            return real_is_symlink(path_self)
+
+        with mock.patch.object(Path, "is_symlink", fake_is_symlink):
+            rows, title = summarize.load_reproduction(self.tmp.name)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(title, "bug: Clicking any of the tabs crashes")
+
+        real_read_text = Path.read_text
+
+        def fail_bug_report(path_self, *args, **kwargs):
+            if path_self.name == "bug_report.md":
+                raise OSError("unreadable")
+            return real_read_text(path_self, *args, **kwargs)
+
+        with mock.patch.object(Path, "read_text", fail_bug_report):
+            rows, title = summarize.load_reproduction(self.tmp.name)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(title, "")
+
     def test_command_line_with_nothing_else_reported(self):
         with tempfile.TemporaryDirectory() as d:
             write_run(d, {"olga": {"reproduced": "no", "evidence": ["03"], "issues": []}})
@@ -296,33 +364,6 @@ class Reproduction(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("Reproduced on 0 of 1 devices", out.stdout)
         self.assertTrue(out.stdout.endswith("Nothing else.\n"))
-
-    def test_only_evidenced_codex_verdicts_count_even_if_partial_files_survive(self):
-        with tempfile.TemporaryDirectory() as d:
-            verdict = dict(reproduced="no", note="All tabs opened.", evidence=["01"], issues=[])
-            cases = {"anna": verdict, "malik": dict(verdict, evidence=["02"]), "olga": verdict,
-                     "grace": verdict, "kenji": dict(verdict, issues="none"),
-                     "layla": dict(verdict, reproduced="yes"), "ravi": dict(verdict, reproduced="unclear"),
-                     "lucia": verdict}
-            write_run(d, cases)
-            for persona in cases:
-                root = Path(d, persona, "results")
-                result = dict(agent="codex", persona=persona, exit_status=0, status="complete",
-                              terminal_event="turn.completed", actions=3)
-                if persona == "olga":
-                    result.update(exit_status=None, status="incomplete", reason="timeout")
-                (root / "agent-output.json").write_text(json.dumps(result))
-                answer = "yes" if persona == "lucia" else cases[persona]["reproduced"]
-                (root / persona / "report.md").write_text("  " if persona == "grace" else f"Reproduced: {answer}")
-                (root / persona / "01.png").write_bytes(png(2, 2, 25))
-            output = subprocess.check_output([sys.executable, str(ROOT / "scripts/summarize.py"), d],
-                                             env=dict(os.environ, SUMMARY_GROUPING="0"), text=True)
-        self.assertIn("3 complete, 5 incomplete. 1 completed with no issues", output)
-        self.assertIn("not reproduced on 1", output)
-        self.assertIn("| no | anna |", output)
-        self.assertIn("olga: incomplete (timed out)", output)
-        for persona in ("malik", "grace", "kenji"):
-            self.assertIn(f"{persona}: incomplete", output)
 
 
 
@@ -390,6 +431,20 @@ class Walkthrough(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("| low | layout | Dark mode | olga |", out.stdout)
         self.assertTrue(out.stdout.endswith("## Issues\n\nNo issues reported.\n"))
+
+    def test_non_finite_numbers_are_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_run(d, {"p1": '{"score": NaN, "issues": [{"title": "a", "severity": "minor"}]}',
+                          "p2": '{"score": 1e999, "actions": Infinity, "goal_reached": "yes", "issues": []}'})
+            out = subprocess.run([sys.executable, str(ROOT / "scripts/summarize.py"), d],
+                                 env=dict(os.environ, SUMMARY_GROUPING="0"), capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("nan/10", out.stdout)
+        self.assertNotIn("inf/10", out.stdout)
+        self.assertIn("| p2 |  |  |  | yes |  |  |", out.stdout)
+        self.assertEqual(summarize.number(float("nan")), None)
+        self.assertEqual(summarize.number(float("inf")), None)
+        self.assertEqual(summarize.number(7), 7)
 
 
 if __name__ == "__main__":

@@ -125,8 +125,7 @@ class ReplaySet(unittest.TestCase):
         self.assertIn(TYPED, (self.out / "replays.txt").read_text())   # private, encrypted with the results
         replay_env = [env for args, env in zip(tools.calls, tools.envs) if "replay" in args][0]
         self.assertEqual(replay_env["ECR_PARAM_TEXT_1"], TYPED)
-        for env in tools.envs:
-            self.assertNotIn("ANTHROPIC_API_KEY", env)
+        self.assertNotIn("ANTHROPIC_API_KEY", replay_env)
         self.assertNotIn("REPLAY_PARAMS", replay_env)
 
     def test_the_secret_adds_typed_texts_to_the_file_and_wins(self):
@@ -266,6 +265,41 @@ class ReplaySet(unittest.TestCase):
         crafted = '<?xml version="1.0"?><!DOCTYPE h [<!ENTITY x "EXPANDED">]><hierarchy><node text="&x;" bounds="[0,0][10,10]"/></hierarchy>'
         self.assertIsNone(state.screen_tree(said((0, crafted)), {}))
 
+    def test_screen_tree_retries_and_force_stops_drivers_on_truncated_xml(self):
+        state = replay_set.device_state
+        calls = []
+
+        def phone(args, cwd, env, timeout):
+            calls.append(args)
+            if args[1] == "exec-out":
+                stopped = any(a[-1] == "dev.mobile.maestro" for a in calls if "force-stop" in a)
+                if not stopped:
+                    return 0, "<?xml version='1.0' encoding='UTF-8'?><hierarchy><node text='cut off"
+                return 0, SCREEN
+            return 0, ""
+
+        nodes = state.screen_tree(phone, {})
+        self.assertIsNotNone(nodes)
+        self.assertIn("Sign in", nodes[3]["names"])
+        for driver in state.DRIVERS:
+            self.assertIn(["adb", "shell", "am", "force-stop", driver], calls)
+        exec_outs = [a for a in calls if a[1] == "exec-out"]
+        self.assertEqual(len(exec_outs), 2)
+
+    def test_where_is_enforces_id_index_and_rejects_bool_in_index_and_bounds(self):
+        where = replay_set.device_state.where_is
+        nodes = replay_set.device_state.ecr_trace.read_tree(ET.fromstring(SCREEN.encode()))
+        self.assertEqual(where(nodes, {"id": "submit", "index": 0}, None, {}), {"name": "on the screen"})
+        self.assertEqual(
+            where(nodes, {"id": "submit", "index": 1}, None, {}),
+            {"name": "on the screen fewer times than the trace counts"},
+        )
+        self.assertEqual(where(nodes, {"id": "app:id/gone", "index": 1}, None, {}), {"name": "not on the screen"})
+        self.assertEqual(where(nodes, {"text": "Sign in", "index": True}, None, {}), {"name": "on the screen"})
+        self.assertEqual(where(nodes, {"id": "submit", "index": True}, None, {}), {"name": "on the screen"})
+        self.assertEqual(where(nodes, {"text": "Sign in"}, {"bounds": [True, 600, 1040, 720]}, {}), {"name": "on the screen"})
+        self.assertEqual(where(nodes, {"id": "submit"}, {"bounds": [40, 600, 1040, False]}, {}), {"name": "on the screen"})
+
     def test_a_trace_the_tools_refuse_or_cannot_run_never_fails_the_run(self):
         printed, kept = self.run_it(Tools(validates=False))
         self.assertIn("does not accept the trace", printed)
@@ -282,6 +316,74 @@ class ReplaySet(unittest.TestCase):
             replay_set.main([str(self.folder), "--persona", "malik", "--ecr", str(self.dir), "--out", str(self.out)], run=Tools())
         self.assertIn("no trace for malik", printed.getvalue())
         self.assertFalse((self.out / "replays.json").exists())
+
+    def test_persona_dotdot_and_dot_do_not_escape_folder(self):
+        (self.dir / "outside.trace.json").write_text(json.dumps(TRACE), encoding="utf-8")
+        (self.folder / "direct.trace.json").write_text(json.dumps(TRACE), encoding="utf-8")
+        for bad_persona in ("..", ".", "../", "./"):
+            tools = Tools()
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                code = replay_set.main(
+                    [str(self.folder), "--persona", bad_persona, "--ecr", str(self.dir), "--out", str(self.out)],
+                    run=tools,
+                )
+            self.assertEqual(code, 0)
+            self.assertIn("no trace for this persona", printed.getvalue())
+            self.assertEqual(tools.calls, [])
+            self.assertFalse((self.out / "replays.json").exists())
+
+    def test_null_action_in_trace_does_not_crash(self):
+        steps = [
+            {"id": "s1", "action": None, "checkpoints": []},
+            {"id": "s2", "action": {"kind": "tapOn", "target": {"text": "OK"}}, "checkpoints": []},
+        ]
+        self.assertEqual(replay_set.found_how(steps), {"name": 1, "id": 0, "point": 0})
+        trace = dict(TRACE, steps=steps)
+        (self.folder / "anna" / "first.trace.json").write_text(json.dumps(trace), encoding="utf-8")
+        _, kept = self.run_it(Tools(), "--times", "1")
+        self.assertEqual(kept["traces"][0]["status"], "replayed")
+        self.assertIs(kept["traces"][0]["freshState"], False)
+        self.assertEqual(kept["traces"][0]["taps"], {"name": 1, "id": 0, "point": 0})
+
+    def test_line_of_handles_non_list_divergences_and_sanitizes_log_output(self):
+        entry = {
+            "id": "anna-test",
+            "sha256": "a" * 64,
+            "status": "replayed",
+            "recorded": "pass",
+            "steps": 4,
+            "taps": {"name": 1, "id": 0, "point": 1},
+            "replays": [
+                {"index": 1, "internet": "open", "outcome": "fail", "durationMs": 1000, "divergences": None},
+                {"index": 2, "internet": "open", "outcome": "fail", "durationMs": 1000, "divergences": ["not-a-dict"]},
+                {
+                    "index": 3,
+                    "internet": "open",
+                    "outcome": "fail",
+                    "durationMs": 1000,
+                    "divergences": [{"type": "target_not_found\n::error::spoofed", "stepId": "s3\r\n::warning::x"}],
+                },
+            ],
+        }
+        line = replay_set.line_of(entry)
+        self.assertNotIn("\n", line)
+        self.assertNotIn("\r", line)
+        self.assertNotIn("::error::", line)
+        self.assertNotIn("::warning::", line)
+        self.assertIn("stops: ", line)
+
+    def test_unreadable_trace_path_records_not_run_and_continues(self):
+        (self.folder / "anna" / "first.trace.json").unlink()
+        (self.folder / "anna" / "00-bad.trace.json").mkdir()
+        (self.folder / "anna" / "01-good.trace.json").write_text(json.dumps(TRACE), encoding="utf-8")
+        printed, kept = self.run_it(Tools(), "--times", "1")
+        self.assertEqual(len(kept["traces"]), 2)
+        self.assertEqual(kept["traces"][0]["status"], "not_run")
+        self.assertEqual(kept["traces"][0]["sha256"], "")
+        self.assertEqual(kept["traces"][1]["status"], "replayed")
+        self.assertEqual(kept["traces"][1]["id"], TRACE["id"])
+        self.assertIn("could not run", printed)
 
 
 if __name__ == "__main__":

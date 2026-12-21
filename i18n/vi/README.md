@@ -15,9 +15,12 @@
 
 **[Ví dụ](docs/examples.md)** · **[Demo dashboard](https://pierridotite.github.io/mobile-agent-testers/)** · **[So sánh](../../docs/compare.md)** · **[FAQ](docs/faq.md)** · **[Personas](../../personas.json)** · **[Đóng góp](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · Tiếng Việt · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · Tiếng Việt · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>Thuộc bộ agent tester dựa trên ECR: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [trang chủ](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,21 +28,20 @@
 
 </div>
 
-> [!TIP]
-> **Bạn muốn test một website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) chạy các tester đóng vai persona trên trình duyệt máy tính và điện thoại từ Claude Code, và biến mỗi đường đi thành một test Playwright.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Video ra mắt, 26 giây. Đầu tiên là bản ghi màn hình thật của 20 tester AI dùng LocalSend cùng lúc: 10 Android emulator và 10 iOS Simulator bằng 14 ngôn ngữ, mỗi điện thoại hiển thị số vấn đề nó đã báo cáo, tổng cộng 103. Sau đó là bản đồ của dashboard với ứng dụng demo: mọi màn hình, mỗi tester một làn màu, một bug trở thành bài test, và một đường đi được phát lại không cần mô hình. Mở video có âm thanh." width="100%"></a><br>
 <sub>Các điện thoại là bản ghi màn hình thật của lần chạy LocalSend; bản đồ là dashboard với <a href="../../demo-app/">ứng dụng demo</a>. <a href="../../assets/launch-video.mp4">Video có âm thanh (MP4)</a> · <a href="../../assets/localsend-20.mp4">20 điện thoại, bản ghi đầy đủ</a> · <a href="../../docs/runs/localsend-20.md">Lần chạy, theo từng thiết bị</a></sub></p>
 
-Không cần viết test script. Mỗi tester là một agent Claude Code với iOS
+**Tóm tắt.** Không cần viết test script. Mỗi tester là một agent Claude Code với iOS
 Simulator hoặc Android emulator riêng trên GitHub Actions. Nó đóng vai một persona (iPhone SE
 dùng tiếng Thụy Điển ở cỡ chữ lớn nhất, Pixel 7 ở 200%, iPad dùng tiếng Đức, tiếng Ả Rập
 đọc từ phải sang trái...), dùng ứng dụng của bạn như một người dùng mới (hoặc chạy qua tính năng bạn
 chỉ định) và viết một báo cáo bug kèm ảnh chụp màn hình. Flutter, React Native, Expo, Kotlin và Swift native, Kotlin
 Multiplatform, Capacitor và .NET MAUI.
 
-Runner của GitHub miễn phí cho các repo công khai. Bạn chỉ trả tiền cho model, bằng gói đăng ký
-Claude hoặc API key của bạn: khoảng $0.15 đến $0.55 mỗi điện thoại trong [các lần chạy này](../../docs/runs/).
+**Nó không phải là gì.** Không thay thế các bài kiểm thử E2E cho thanh toán, đăng nhập hay tính toàn vẹn dữ liệu: các lần chạy agent không tất định và một phát hiện có thể sai, nên hãy để chúng không chặn pipeline. Không bảo đảm độ phủ, không kiểm thử hiệu năng hay bảo mật ứng dụng của bạn, và vẫn cần bảo trì: brief và các trace đã lưu phải theo kịp ứng dụng. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **Bạn muốn test một website?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) chạy các tester đóng vai persona trên trình duyệt máy tính và điện thoại từ Claude Code, và biến mỗi đường đi thành một test Playwright.
 
 ## Bắt đầu nhanh
 
@@ -72,6 +74,31 @@ Mọi input (build, brief, báo cáo bug, model rẻ hơn, tham số build, vide
 Ứng dụng demo có [11 bug cố ý](../../demo-app/BUGS.md). Trong [một lần chạy](../../docs/runs/), 4 tester demo đã tìm thấy 9 trong số đó (2 đến 7 phút mỗi agent, khoảng 21 phút cho cả lần chạy, tính cả thời gian build), cộng thêm các vấn đề thật không ai gài (một nút nằm dưới thanh điều hướng Android, không dữ liệu nào được giữ lại sau khi mở lại). Mức dùng model: $0.87 cho cả 4.
 
 </details>
+
+## Chi phí, thời gian và giới hạn
+
+Đo trên 30 agent Sonnet của hai lần chạy lớn nhất đã công bố ([LocalSend](../../docs/runs/localsend-20.md), [AnkiDroid](../../docs/runs/ankidroid-10.md)), tính mọi agent:
+
+- **Chi phí mô hình mỗi điện thoại:** trung vị 0,27 $, phân vị 90 là 0,48 $, cao nhất 0,56 $. Từ khi cắt giảm cache và công cụ vào tháng 12, cùng các agent LocalSend đó tốn 0,14 $ mỗi agent ([trang chi phí](../../docs/runs/cost-2026-12.md)). Với gói Claude, phần này trừ vào hạn mức của gói.
+- **Thời gian agent mỗi điện thoại:** trung vị 4 phút, phân vị 90 là 8 phút, cộng thời gian build và khởi động từng thiết bị. Runner của GitHub miễn phí cho repo công khai; với repo riêng tư, mỗi phút macOS tính gấp mười lần.
+- **Quy tắc dừng:** tối đa 400 lượt mỗi agent, 120 phút mỗi job, các host trong `block_hosts` bị chặn bên trong điện thoại.
+- **Các lần chạy lặp lại:** cùng 10 persona chạy hai lần tốn 2,19 $ và 2,08 $; các đường đi đã lưu, phát lại trên bản build không đổi, cho đúng kết quả đã ghi 137 lần trên 140; báo cáo đến từ thiết lập kiểm thử chứ không phải ứng dụng: 4 trên 103 với LocalSend, 17 trên 83 với AnkiDroid. Hai lần chạy có tìm ra cùng các bug hay không thì chưa đo. Mỗi con số kèm lần chạy của nó: [sổ độ tin cậy](../../docs/reliability.md) (tiếng Anh).
+
+Những gì hỏng thường gặp nhất, và mỗi trường hợp hiện ra trên trang lần chạy thay vì lặng lẽ cho qua: [docs/failure-modes.md](../../docs/failure-modes.md). Phát lại đường đi của agent còn là thử nghiệm: 4 trên 10 chạy được ngay lần đầu trên LocalSend, 0 trên 10 trên AnkiDroid, nơi một màn hình chỉ hiện ở lần mở đầu tiên chặn chúng lại.
+
+## Bảo mật và dữ liệu
+
+Ứng dụng được kiểm thử được coi là không đáng tin. Mỗi agent chỉ dùng được các công cụ trong brief của nó (`adb` trên emulator dùng một lần của riêng nó, một script chụp màn hình, một script gõ phím) và chỉ ghi vào `results/`. Báo cáo, ảnh chụp và trace được mã hóa trên runner bằng khóa công khai của bạn; log công khai chỉ hiện số lượng và trạng thái. Không có máy chủ và không có gì được thêm vào ứng dụng của bạn. Các thành phần và ranh giới tin cậy: [docs/architecture.md](../../docs/architecture.md). Báo cáo lỗ hổng: [SECURITY.md](../../SECURITY.md).
+
+Công cụ tự kiểm thử chính nó: 421 bài kiểm thử ngoại tuyến trên Python 3.9 và 3.13 ở mỗi lần push, khoảng 90 bài về các ranh giới này (symlink và `..` trong tệp nén, thực thể XML, bí mật không bao giờ nằm trên dòng lệnh, các công cụ được phép của agent). [docs/self-tests.md](../../docs/self-tests.md)
+
+## Áp dụng
+
+1. **Chạy song song:** chạy thủ công hoặc theo lịch trên một bản build release, ngoài pipeline của bạn. Đọc báo cáo và quyết định chúng có đáng chi phí không.
+2. **Phân loại:** giữ các persona đã tìm ra vấn đề thật, viết brief cho các tính năng chính và biến các phát hiện đã xác nhận thành issue ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **Biên dịch và phát lại** (Android, thử nghiệm): một lỗi đáng giữ trở thành một flow [Maestro](https://maestro.dev) chạy lại không cần mô hình ([docs/replay.md](../../docs/replay.md)).
+
+Các phiên bản được hỗ trợ (Python, mức API của emulator, iOS, Xcode, Maestro, Playwright, Claude Code) và cách cập nhật: [docs/support.md](../../docs/support.md). Để gỡ bỏ, hãy xóa repo và các secret của nó; báo cáo, phát hiện và flow đã biên dịch vẫn đọc được mà không cần công cụ ([chi phí rời bỏ](../../docs/support.md#exit-cost)).
 
 ## Nó làm được gì
 
@@ -111,8 +138,12 @@ Tester tìm ra lỗi đã đi một đường mà không script nào viết ra. 
 
 Các trace theo Explore-Compile-Replay (ECR), định dạng mở của tôi, biên dịch đường đi của agent thành một flow [Maestro](https://maestro.dev). Hiện chỉ có Android. ECR có kho mã riêng và một bài báo, được đo trên LocalSend bằng các trace do chính những tester này ghi lại: không có hồi quy được cài vào nào kết thúc màu xanh, và một lần sửa chỉ một bước được chấp nhận cho 25 trong 26 trace bị hỏng do một đoạn văn bản được viết lại.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="Mở Explore-Compile-Replay trên GitHub: đặc tả và bài báo đứng sau mỗi lần phát lại" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">Đọc bài báo</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">Trích dẫn (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Trích dẫn (BibTeX)</a></sub>
+</p>
 
 ## Các lần chạy thật
 
@@ -130,6 +161,8 @@ Các lần chạy thật trên các ứng dụng mã nguồn mở, không gài s
 </details>
 
 34 trong số 46 bug của LocalSend không liên quan gì đến cỡ chữ hay khả năng tiếp cận: các luồng bị hỏng, lỗi âm thầm, thiếu bản dịch, bố cục máy tính bảng. Ảnh chụp màn hình, mọi phát hiện và các lệnh để chạy lại chúng: [docs/examples.vi.md](docs/examples.md).
+
+**Bạn đã thử trên ứng dụng của mình?** [Thêm nó vào danh sách này](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): ứng dụng, điện thoại, những gì agent tìm thấy, và một liên kết công khai (lần chạy của bạn, hoặc issue bạn đã mở trong repository của ứng dụng). Ứng dụng có bug đã báo cho nhà phát triển được xếp trước. Khi đã có tên trong danh sách, hãy gắn [huy hiệu](../../docs/share.md#the-badge) vào README của bạn.
 
 ## Đóng góp
 

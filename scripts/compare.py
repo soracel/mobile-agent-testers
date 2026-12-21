@@ -105,20 +105,20 @@ def render(a, b, names=("A", "B"), dirs=("", "")):
         lines += ["", f"## Issues seen only on {name}", ""]
         if not found:
             lines.append("None.")
-        lines += [f"- {f['sev']}: {cell(f['title'])} ({', '.join(sorted(f['personas']))})" for f in found[:20]]
+        lines += [f"- {cell(f['sev'])}: {cell(f['title'])} ({', '.join(sorted(f['personas']))})" for f in found[:20]]
         if len(found) > 20:
             lines.append(f"- and {len(found) - 20} more")
     lines += ["", "The same bug described in other words appears on both lists: read them side by side."]
 
-    areas = {name: defaultdict(int) for name in names}
-    for name, run in zip(names, (a, b)):
+    areas_a, areas_b = defaultdict(int), defaultdict(int)
+    for counts, run in ((areas_a, a), (areas_b, b)):
         for p in run.values():
             for area in p["areas"]:
-                areas[name][area] += 1
-    if any(areas[n] for n in names):
+                counts[area] += 1
+    if areas_a or areas_b:
         lines += ["", "## Improvements suggested, by area", "", f"| Area | {na} | {nb} |", "|---|---|---|"]
-        for area in sorted(set(areas[na]) | set(areas[nb]), key=lambda k: (-(areas[na][k] + areas[nb][k]), k)):
-            lines.append(f"| {area} | {areas[na][area]} | {areas[nb][area]} |")
+        for area in sorted(set(areas_a) | set(areas_b), key=lambda k: (-(areas_a[k] + areas_b[k]), k)):
+            lines.append(f"| {area} | {areas_a[area]} | {areas_b[area]} |")
     return "\n".join(lines) + "\n"
 
 

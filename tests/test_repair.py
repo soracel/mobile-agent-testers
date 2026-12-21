@@ -3,9 +3,12 @@ import contextlib
 import io
 import json
 import os
+import stat
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -174,6 +177,170 @@ class Helpers(unittest.TestCase):
         escaped = repair.read_rule(Path("../outside/screen.png"))
         self.assertTrue(escaped.startswith("Read(//") and escaped.endswith("/outside/screen.png)"), escaped)
         self.assertNotIn("..", escaped)
+
+    def test_ask_agent_handles_non_json_output_ending_in_digit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            proposal, cost = repair.ask_agent("prompt", {}, lambda *a: (1, "claude failed exit 1"), folder)
+            self.assertIsNone(proposal)
+            self.assertEqual(cost, {"error": "the agent printed no result (exit 1)"})
+
+    def test_ask_agent_parses_claude_event_list(self):
+        events = [
+            {"type": "system", "subtype": "init"},
+            {"type": "result", "result": GOOD, "total_cost_usd": 0.0456, "num_turns": 3, "duration_ms": 1200,
+             "usage": {"input_tokens": 11, "output_tokens": 22}, "modelUsage": {"claude-sonnet-5-5": {}}},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            proposal, cost = repair.ask_agent("prompt", {}, lambda *a: (0, json.dumps(events)), folder)
+            self.assertEqual(proposal, json.loads(GOOD))
+            self.assertEqual(cost["price_usd"], 0.0456)
+            self.assertEqual(cost["turns"], 3)
+            self.assertEqual(cost["tokens_out"], 22)
+
+    def test_repair_trace_guards_against_dot_and_dotdot_trace_ids(self):
+        for bad_id in ("..", "."):
+            with self.subTest(bad_id=bad_id), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                trace = dict(base.TRACE, id=bad_id)
+                trace_path = root / "first.trace.json"
+                trace_path.write_text(json.dumps(trace), encoding="utf-8")
+                out = root / "out"
+
+                def fake_run(args, cwd, env, timeout):
+                    if args[0] == "claude":
+                        return 0, json.dumps({"result": ""})
+                    return 0, ""
+
+                repair.repair_trace(
+                    trace_path, root, {}, {}, out, 1, fake_run,
+                    lambda p: ("fail", [{"type": "target_not_found", "stepId": "s3"}]),
+                    lambda: None,
+                )
+                self.assertFalse((out / "attempt-1").exists())
+                self.assertFalse((out / "repairs" / "attempt-1").exists())
+                self.assertTrue((out / "repairs" / "first.trace" / "attempt-1").is_dir())
+
+    def test_repair_trace_copies_trace_params_json_for_trace_json(self):
+        for trace_name, params_name in (("trace.json", "trace.params.json"), ("first.trace.json", "first.params.json")):
+            with self.subTest(trace_name=trace_name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                trace_path = root / trace_name
+                trace_path.write_text(json.dumps(base.TRACE), encoding="utf-8")
+                params_body = json.dumps({"TEXT_1": "typed secret"})
+                (root / params_name).write_text(params_body, encoding="utf-8")
+                out = root / "out"
+                copied_during_repair = []
+
+                def fake_run(args, cwd, env, timeout):
+                    if args[0] == "claude":
+                        return 0, json.dumps({"result": GOOD})
+                    if "repair" in args:
+                        cand = Path(args[args.index("repair") + 1])
+                        copied_during_repair.append((cand.parent / params_name).exists())
+                        return 1, "REFUSED  t  step s3 (still_diverges)\n"
+                    return 0, ""
+
+                repair.repair_trace(
+                    trace_path, root, {}, {}, out, 1, fake_run,
+                    lambda p: ("fail", [{"type": "target_not_found", "stepId": "s3"}]),
+                    lambda: None,
+                )
+                self.assertEqual(copied_during_repair, [True])
+                copied = out / "repairs" / base.TRACE["id"] / "attempt-1" / params_name
+                self.assertTrue(copied.is_file())
+                self.assertEqual(copied.read_text(encoding="utf-8"), params_body)
+
+    def test_repair_trace_refuses_symlinked_params_mocked_lstat(self):
+        for trace_name, params_name in (("trace.json", "trace.params.json"), ("first.trace.json", "first.params.json")):
+            with self.subTest(trace_name=trace_name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                trace_path = root / trace_name
+                trace_path.write_text(json.dumps(base.TRACE), encoding="utf-8")
+                params_path = root / params_name
+                params_path.write_text(json.dumps({"TEXT_1": "secret"}), encoding="utf-8")
+                out = root / "out"
+                orig_lstat = Path.lstat
+
+                def fake_lstat(self_path, *args, **kwargs):
+                    if self_path == params_path:
+                        return mock.Mock(st_mode=stat.S_IFLNK | 0o777)
+                    return orig_lstat(self_path, *args, **kwargs)
+
+                def fake_run(args, cwd, env, timeout):
+                    if args[0] == "claude":
+                        return 0, json.dumps({"result": GOOD})
+                    if "repair" in args:
+                        return 1, "REFUSED  t  step s3 (still_diverges)\n"
+                    return 0, ""
+
+                with mock.patch.object(Path, "lstat", fake_lstat):
+                    repair.repair_trace(
+                        trace_path, root, {}, {}, out, 1, fake_run,
+                        lambda p: ("fail", [{"type": "target_not_found", "stepId": "s3"}]),
+                        lambda: None,
+                    )
+                attempt_dir = out / "repairs" / base.TRACE["id"] / "attempt-1"
+                self.assertTrue((attempt_dir / trace_name).is_file())
+                self.assertFalse((attempt_dir / params_name).exists())
+
+    def test_repair_trace_refuses_real_symlinked_params(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            trace_path = root / "trace.json"
+            trace_path.write_text(json.dumps(base.TRACE), encoding="utf-8")
+            secret = root / "secret.json"
+            secret.write_text(json.dumps({"TEXT_1": "secret"}), encoding="utf-8")
+            params_path = root / "trace.params.json"
+            try:
+                params_path.symlink_to(secret)
+            except OSError as exc:
+                self.skipTest(f"cannot create symlink: {exc}")
+            out = root / "out"
+
+            def fake_run(args, cwd, env, timeout):
+                if args[0] == "claude":
+                    return 0, json.dumps({"result": GOOD})
+                if "repair" in args:
+                    return 1, "REFUSED  t  step s3 (still_diverges)\n"
+                return 0, ""
+
+            repair.repair_trace(
+                trace_path, root, {}, {}, out, 1, fake_run,
+                lambda p: ("fail", [{"type": "target_not_found", "stepId": "s3"}]),
+                lambda: None,
+            )
+            attempt_dir = out / "repairs" / base.TRACE["id"] / "attempt-1"
+            self.assertTrue((attempt_dir / "trace.json").is_file())
+            self.assertFalse((attempt_dir / "trace.params.json").exists())
+
+    def test_cost_of_guards_non_dict_usage_and_model_usage(self):
+        with mock.patch.dict(os.environ, {"MODEL": "sonnet"}, clear=False):
+            cost = repair.cost_of({"usage": [], "modelUsage": "bad"})
+            self.assertEqual(cost, {
+                "model": "sonnet",
+                "price_usd": None,
+                "turns": None,
+                "duration_ms": None,
+                "tokens_in": None,
+                "tokens_out": None,
+                "tokens_cache_read": None,
+                "tokens_cache_write": None,
+            })
+            cost2 = repair.cost_of({
+                "usage": "err",
+                "modelUsage": ["x"],
+                "total_cost_usd": 0.05,
+                "num_turns": 1,
+                "duration_ms": 500,
+            })
+            self.assertEqual(cost2["model"], "sonnet")
+            self.assertEqual(cost2["price_usd"], 0.05)
+            self.assertEqual(cost2["turns"], 1)
+            self.assertEqual(cost2["duration_ms"], 500)
+            self.assertIsNone(cost2["tokens_in"])
+            self.assertIsNone(cost2["tokens_out"])
 
 
 if __name__ == "__main__":

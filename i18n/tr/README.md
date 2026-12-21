@@ -15,9 +15,12 @@
 
 **[Örnekler](docs/examples.md)** · **[Dashboard demosu](https://pierridotite.github.io/mobile-agent-testers/)** · **[Karşılaştırma](../../docs/compare.md)** · **[SSS](docs/faq.md)** · **[Personalar](../../personas.json)** · **[Katkıda bulunun](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · Türkçe · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · Türkçe · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>ECR üzerine kurulu agent tester ailesinin parçası: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [ana sayfa](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,21 +28,20 @@
 
 </div>
 
-> [!TIP]
-> **Bir web sitesini mi test ediyorsunuz?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers), Claude Code üzerinden kullanıcı profillerine bürünen tester'ları masaüstü ve telefon tarayıcılarında çalıştırır ve her yolu bir Playwright testine dönüştürür.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Tanıtım videosu, 26 saniye. Önce LocalSend'i aynı anda kullanan 20 yapay zekâ tester'ın gerçek ekran kayıtları: 14 dilde 10 Android emülatörü ve 10 iOS Simulator; her telefon bildirdiği sorun sayısını gösteriyor, toplam 103. Ardından dashboard'daki demo uygulamanın haritası: tüm ekranlar, her tester için renkli bir şerit, teste dönüşen bir hata ve modelsiz yeniden oynatılan bir yol. Tıklayınca sesli video açılır." width="100%"></a><br>
 <sub>Telefonlar LocalSend çalıştırmasının gerçek ekran kayıtları; harita dashboard'daki <a href="../../demo-app/">demo uygulamanın</a> haritası. <a href="../../assets/launch-video.mp4">Sesli video (MP4)</a> · <a href="../../assets/localsend-20.mp4">20 telefonun kaydının tamamı</a> · <a href="../../docs/runs/localsend-20.md">Cihaz cihaz çalıştırma sonuçları</a></sub></p>
 
-Test script'i yazmanıza gerek yok. Her tester, GitHub Actions üzerinde kendi iOS
+**Kısaca.** Test script'i yazmanıza gerek yok. Her tester, GitHub Actions üzerinde kendi iOS
 Simulator'ı ya da Android emülatörü bulunan bir Claude Code ajanıdır. Ajan bir kullanıcı
 profiline bürünür (en büyük yazı boyutunda İsveççe bir iPhone SE, %200 yazı ölçeğinde bir Pixel 7,
 Almanca bir iPad, sağdan sola Arapça…), uygulamanızı ilk kez kullanan biri gibi gezer
 (ya da belirttiğiniz özelliği baştan sona dener) ve ekran görüntüleriyle bir hata raporu yazar.
 Flutter, React Native, Expo, native Kotlin ve Swift, Kotlin Multiplatform, Capacitor ve .NET MAUI desteklenir.
 
-GitHub runner'ları public repolarda ücretsizdir. Yalnızca model kullanımı için,
-Claude aboneliğiniz ya da API anahtarınız üzerinden ödeme yaparsınız: [bu çalıştırmalarda](../../docs/runs/) telefon başına yaklaşık 0,15–0,55 $.
+**Ne değildir.** Ödeme, giriş veya veri bütünlüğü için yazılan E2E testlerinin yerini tutmaz: ajan çalıştırmaları deterministik değildir ve bir bulgu yanlış olabilir, bu yüzden onları engellemeyen adımlar olarak tutun. Kapsam garantisi vermez, uygulamanızın performans ya da güvenlik testi değildir ve bakımsız çalışmaz: brief'ler ve saklanan izler uygulamanızla birlikte güncellenir. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **Bir web sitesini mi test ediyorsunuz?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers), Claude Code üzerinden kullanıcı profillerine bürünen tester'ları masaüstü ve telefon tarayıcılarında çalıştırır ve her yolu bir Playwright testine dönüştürür.
 
 ## Hızlı başlangıç
 
@@ -72,6 +74,31 @@ Tüm parametreler (build'ler, brief'ler, hata raporları, daha ucuz modeller, bu
 Demo uygulamaya [bilerek 11 hata yerleştirildi](../../demo-app/BUGS.md). [Bir test çalıştırmasında](../../docs/runs/) 4 demo tester bu hataların 9'unu buldu. Her ajan 2–7 dakika çalıştı; build'ler dahil tüm süreç yaklaşık 21 dakika sürdü. Ajanlar bunların dışında, kimsenin bilerek eklemediği gerçek sorunlar da buldu: Android gezinme çubuğunun altında kalan bir buton ve uygulama yeniden başlatılınca kaybolan veriler. 4 tester'ın toplam model maliyeti 0,87 $ oldu.
 
 </details>
+
+## Maliyet, süre ve sınırlar
+
+Yayımlanan en büyük iki çalıştırmanın 30 Sonnet ajanı üzerinde, her ajan sayılarak ölçüldü ([LocalSend](../../docs/runs/localsend-20.md), [AnkiDroid](../../docs/runs/ankidroid-10.md)):
+
+- **Telefon başına model kullanımı:** medyan 0,27 $, 90. yüzdelik 0,48 $, en yüksek 0,56 $. Aralık ayındaki önbellek ve araç kısıtlamalarından beri aynı LocalSend ajanlarının her biri 0,14 $ tutuyor ([maliyet sayfası](../../docs/runs/cost-2026-12.md)). Claude aboneliğinde bu, planınızın kullanımından düşülür.
+- **Telefon başına ajan süresi:** medyan 4 dakika, 90. yüzdelik 8 dakika, artı derleme ve her cihazın açılışı. GitHub runner'ları herkese açık repolar için ücretsizdir; özel bir repoda macOS dakikaları on kat sayılır.
+- **Durdurma kuralları:** ajan başına en fazla 400 tur, iş başına 120 dakika, `block_hosts` içindeki sunucular telefonda engellenir.
+- **Tekrarlanan çalıştırmalar:** aynı 10 persona iki kez çalıştırıldığında 2,19 $ ve 2,08 $ tuttu; değişmemiş bir build üzerinde yeniden oynatılan kayıtlı yollar 140 seferin 137'sinde kaydettiğini verdi; uygulamadan değil test kurulumundan gelen raporlar: LocalSend'de 103'te 4, AnkiDroid'de 83'te 17. İki çalıştırmanın aynı hataları bulup bulmadığı henüz ölçülmedi. Her sayı kendi çalıştırmasıyla: [güvenilirlik kaydı](../../docs/reliability.md) (İngilizce).
+
+En sık ne bozulur ve her durum sessizce geçmek yerine çalıştırma sayfasında nasıl görünür: [docs/failure-modes.md](../../docs/failure-modes.md). Bir ajanın yolunu yeniden oynatmak deneyseldir: LocalSend'de 10 yoldan 4'ü ilk seferde geçti, AnkiDroid'de 0'ı; orada yalnızca ilk açılışta görünen bir ekran onları durduruyor.
+
+## Güvenlik ve veri
+
+Test edilen uygulama güvenilmez kabul edilir. Her ajan yalnızca brief'indeki araçları kullanabilir (kendi tek kullanımlık emülatöründe `adb`, bir ekran görüntüsü betiği, bir yazma betiği) ve yalnızca `results/` altına yazabilir. Raporlar, ekran görüntüleri ve izler runner üzerinde açık anahtarınızla şifrelenir; herkese açık log yalnızca sayıları ve durumları gösterir. Sunucu yoktur ve uygulamanıza hiçbir şey eklenmez. Bileşenler ve güven sınırları: [docs/architecture.md](../../docs/architecture.md). Bir güvenlik açığı bildirmek için: [SECURITY.md](../../SECURITY.md).
+
+Araç kendini de test eder: her push'ta Python 3.9 ve 3.13 üzerinde 421 çevrimdışı test, yaklaşık 90'ı bu sınırlar üzerine (arşivlerde sembolik bağlar ve `..`, XML varlıkları, komut satırına hiç düşmeyen gizli anahtarlar, ajanlara izin verilen araçlar). [docs/self-tests.md](../../docs/self-tests.md)
+
+## Benimseme
+
+1. **Gölgede:** bir release derlemesi üzerinde elle ya da zamanlanmış olarak, pipeline'ınızın dışında çalıştırın. Raporları okuyun ve maliyetine değip değmediğine karar verin.
+2. **Ayıklama:** gerçek sorun bulan personaları tutun, ana özellikleriniz için bir brief yazın ve doğrulanmış bulguları issue'ya çevirin ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **Derleme ve yeniden oynatma** (Android, deneysel): saklamaya değer bir hata, modelsiz oynatılan bir [Maestro](https://maestro.dev) akışına dönüşür ([docs/replay.md](../../docs/replay.md)).
+
+Desteklenen sürümler (Python, emülatör API seviyeleri, iOS, Xcode, Maestro, Playwright, Claude Code) ve güncelleme: [docs/support.md](../../docs/support.md). Kaldırmak için repoyu ve gizli anahtarlarını silin; raporlar, bulgular ve derlenmiş akışlar araç olmadan da okunabilir kalır ([çıkış maliyeti](../../docs/support.md#exit-cost)).
 
 ## Neler yapabilir
 
@@ -111,8 +138,12 @@ Bir hata bulan test eden, hiçbir betiğin yazmayacağı bir yol izlemiştir. He
 
 İzler, bir ajanın yolunu bir [Maestro](https://maestro.dev) akışına derleyen açık formatım Explore-Compile-Replay'i (ECR) izler. Şimdilik yalnızca Android. ECR'nin kendi deposu ve bir makalesi var; makale, bu test ajanlarının LocalSend'de kaydettiği izlerle ölçüm yaptı: eklenen hiçbir gerileme yeşil bitmedi ve yeniden yazılmış bir metin yüzünden bozulan 26 izden 25'i için tek adımlık bir onarım kabul edildi.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="Explore-Compile-Replay'i GitHub'da aç: her yeniden oynatmanın ardındaki şartname ve makale" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">Makaleyi oku</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">Atıf yap (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Atıf yap (BibTeX)</a></sub>
+</p>
 
 ## Gerçek çalıştırmalar
 
@@ -130,6 +161,8 @@ Açık kaynak uygulamalarda yapılmış gerçek çalıştırmalar; hiçbir hata 
 </details>
 
 LocalSend'de bulunan 46 hatanın 34'ünün yazı boyutu ya da erişilebilirlikle bir ilgisi yoktu: bozuk akışlar, hata vermeden başarısız olan işlemler, eksik çeviriler ve tablet düzenleri. Ekran görüntüleri, tüm bulgular ve çalıştırmaları tekrarlamak için gereken komutlar: [docs/examples.tr.md](docs/examples.md).
+
+**Kendi uygulamanızı mı test ettiniz?** [Bu listeye ekleyin](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): uygulama, telefonlar, ajanların bulduğu şeyler ve herkese açık bir bağlantı (çalıştırmanız ya da uygulamanın deposunda açtığınız issue). Geliştiricisine bildirilmiş bir hatası olan uygulamalar önce gelir. Listeye girince README'nize [rozeti](../../docs/share.md#the-badge) ekleyin.
 
 ## Katkıda bulunun
 

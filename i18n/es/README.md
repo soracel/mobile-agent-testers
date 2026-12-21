@@ -15,9 +15,12 @@
 
 **[Ejemplos](docs/examples.md)** · **[Demo del dashboard](https://pierridotite.github.io/mobile-agent-testers/)** · **[Comparativa](../../docs/compare.md)** · **[Preguntas frecuentes](docs/faq.md)** · **[Personas](../../personas.json)** · **[Contribuir](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · Español · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · Español · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>Parte de los agent testers basados en ECR: **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [página de inicio](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,20 +28,19 @@
 
 </div>
 
-> [!TIP]
-> **¿Pruebas un sitio web?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) lanza testers que interpretan personas en navegadores de escritorio y de teléfono desde Claude Code, y convierte cada recorrido en un test de Playwright.
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="Vídeo de lanzamiento, 26 segundos. Primero, grabaciones de pantalla reales de 20 testers con IA usando LocalSend a la vez: 10 emuladores de Android y 10 simuladores de iOS en 14 idiomas; cada teléfono muestra cuántos problemas reportó, 103 en total. Después, el mapa del dashboard con la app de demo: todas las pantallas, un carril de color por tester, un error que se convierte en test y un recorrido repetido sin modelo. Abre el vídeo con sonido." width="100%"></a><br>
 <sub>Los teléfonos son grabaciones de pantalla reales de la ejecución en LocalSend; el mapa es el dashboard con la <a href="../../demo-app/">app de demo</a>. <a href="../../assets/launch-video.mp4">Vídeo con sonido (MP4)</a> · <a href="../../assets/localsend-20.mp4">Los 20 teléfonos, grabación completa</a> · <a href="../../docs/runs/localsend-20.md">La ejecución, dispositivo por dispositivo</a></sub></p>
 
-Sin scripts de prueba que escribir. Cada tester es un agente de Claude Code con su propio simulador de iOS
+**En resumen.** Sin scripts de prueba que escribir. Cada tester es un agente de Claude Code con su propio simulador de iOS
 o emulador de Android en GitHub Actions. Interpreta una persona (iPhone SE en sueco con el texto más grande,
 Pixel 7 al 200 %, iPad en alemán, árabe de derecha a izquierda...), usa tu app como un usuario nuevo (o recorre la función que le indiques) y escribe
 un informe de errores con capturas. Flutter, React Native, Expo, Kotlin y Swift nativos, Kotlin
 Multiplatform, Capacitor y .NET MAUI.
 
-Los runners de GitHub son gratuitos para repos públicos. Solo pagas el modelo, con tu suscripción de Claude
-o tu clave de API: entre 0,15 y 0,55 $ por teléfono en [estas ejecuciones](../../docs/runs/).
+**Lo que no es.** No sustituye las pruebas E2E de pagos, inicio de sesión o integridad de datos: las ejecuciones de agentes no son deterministas y un hallazgo puede ser falso, así que mantenlas sin bloquear. No garantiza cobertura, no prueba el rendimiento ni la seguridad de tu app y no está libre de mantenimiento: los briefs y las trazas guardadas siguen a tu app. [docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **¿Pruebas un sitio web?** [web-agent-testers](https://github.com/pierridotite/web-agent-testers) lanza testers que interpretan personas en navegadores de escritorio y de teléfono desde Claude Code, y convierte cada recorrido en un test de Playwright.
 
 ## Inicio rápido
 
@@ -71,6 +73,31 @@ Todos los parámetros (compilación, briefs, reproducir un bug, modelos más bar
 La app de demo tiene [11 errores puestos a propósito](../../demo-app/BUGS.md). En [una ejecución](../../docs/runs/), los 4 testers de la demo encontraron 9 (de 2 a 7 minutos por agente, unos 21 minutos en total con las compilaciones), además de problemas reales que nadie había puesto (un botón bajo la barra de navegación de Android, datos que no se guardan al reiniciar). Uso del modelo: 0,87 $ para los 4.
 
 </details>
+
+## Coste, tiempo y límites
+
+Medido en los 30 agentes Sonnet de las dos ejecuciones publicadas más grandes ([LocalSend](../../docs/runs/localsend-20.md), [AnkiDroid](../../docs/runs/ankidroid-10.md)), contando todos los agentes:
+
+- **Uso del modelo por teléfono:** mediana 0,27 $, percentil 90 0,48 $, máximo 0,56 $. Desde los recortes de caché y herramientas de diciembre, los mismos agentes de LocalSend cuestan 0,14 $ cada uno ([página de costes](../../docs/runs/cost-2026-12.md)). Con una suscripción a Claude, cuenta en el uso de tu plan.
+- **Tiempo de agente por teléfono:** mediana 4 minutos, percentil 90 8 minutos, más la compilación y el arranque de cada dispositivo. Los runners de GitHub son gratis para repos públicos; en un repo privado, los minutos de macOS cuentan diez veces.
+- **Reglas de parada:** como mucho 400 turnos por agente, 120 minutos por job, y los hosts de `block_hosts` bloqueados dentro del teléfono.
+- **Ejecuciones repetidas:** las mismas 10 personas, lanzadas dos veces, costaron 2,19 $ y 2,08 $; los caminos guardados, reproducidos en una build sin cambios, dieron lo que habían grabado 137 veces de 140; informes que venían de la configuración de la prueba y no de la app: 4 de 103 en LocalSend, 17 de 83 en AnkiDroid. Si dos ejecuciones encuentran los mismos errores todavía no está medido. Cada número con su ejecución: [el registro de fiabilidad](../../docs/reliability.md) (en inglés).
+
+Lo que más falla, y cómo aparece cada caso en la página de la ejecución en vez de pasar en silencio: [docs/failure-modes.md](../../docs/failure-modes.md). Reproducir el recorrido de un agente es experimental: 4 de 10 se reprodujeron a la primera en LocalSend y 0 de 10 en AnkiDroid, donde los detiene una pantalla que solo sale en el primer arranque.
+
+## Seguridad y datos
+
+La app bajo prueba se trata como no fiable. Cada agente solo puede usar las herramientas de su brief (`adb` en su propio emulador desechable, un script de capturas, un script de escritura) y escribir en `results/`. Los informes, capturas y trazas se cifran en el runner con tu clave pública; el log público solo muestra recuentos y estados. No hay servidor y no se añade nada a tu app. Componentes y fronteras de confianza: [docs/architecture.md](../../docs/architecture.md). Para informar de una vulnerabilidad: [SECURITY.md](../../SECURITY.md).
+
+La herramienta se prueba a sí misma: 421 pruebas sin conexión en Python 3.9 y 3.13 en cada push, unas 90 sobre estas fronteras (enlaces simbólicos y `..` en archivos, entidades XML, secretos fuera de la línea de comandos, las herramientas permitidas a los agentes). [docs/self-tests.md](../../docs/self-tests.md)
+
+## Adoptarla
+
+1. **En la sombra:** lánzala a mano o programada sobre una build de release, fuera de tu pipeline. Lee los informes y decide si valen lo que cuestan.
+2. **Triaje:** quédate con las personas que encontraron problemas reales, escribe un brief para tus funciones clave y convierte los hallazgos confirmados en issues ([scripts/draft_issues.py](../../scripts/draft_issues.py)).
+3. **Compilar y reproducir** (Android, experimental): un bug que valga la pena se convierte en un flujo de [Maestro](https://maestro.dev) que se reproduce sin modelo ([docs/replay.md](../../docs/replay.md)).
+
+Versiones soportadas (Python, niveles de API del emulador, iOS, Xcode, Maestro, Playwright, Claude Code) y cómo actualizar: [docs/support.md](../../docs/support.md). Para quitarla, borra el repo y sus secretos; los informes, hallazgos y flujos compilados siguen siendo legibles sin ella ([coste de salida](../../docs/support.md#exit-cost)).
 
 ## Qué puede hacer
 
@@ -110,8 +137,12 @@ Un tester que encuentra un bug siguió un recorrido que ningún script habría e
 
 Las trazas siguen Explore-Compile-Replay (ECR), mi formato abierto que compila el recorrido de un agente en un flujo de [Maestro](https://maestro.dev). Solo Android por ahora. ECR tiene su propio repositorio y un artículo, medido en LocalSend con trazas grabadas por estos testers: ninguna regresión inyectada terminó en verde, y se aceptó una reparación de un solo paso para 25 de las 26 trazas rotas por un texto reformulado.
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="Abrir Explore-Compile-Replay en GitHub: la especificación y el artículo detrás de cada reproducción" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">Leer el artículo</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">Citarlo (BibTeX)</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">Citarlo (BibTeX)</a></sub>
+</p>
 
 ## Ejecuciones reales
 
@@ -129,6 +160,8 @@ Ejecuciones reales en apps de código abierto, sin nada plantado. En [LocalSend]
 </details>
 
 En LocalSend, 34 de los 46 errores no tenían nada que ver con el tamaño del texto ni con la accesibilidad: flujos rotos, fallos silenciosos, traducciones que faltan, diseños de tableta. Capturas, cada hallazgo y los comandos para volver a ejecutarlos: [docs/examples.es.md](docs/examples.md).
+
+**¿Probaste tu propia app?** [Añádela a esta lista](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml): la app, los teléfonos, lo que encontraron los agentes y un enlace público (tu ejecución, o la issue que abriste en el repositorio de la app). Las apps con un bug reportado a sus autores van primero. Una vez en la lista, pon [la insignia](../../docs/share.md#the-badge) en tu README.
 
 ## Contribuir
 

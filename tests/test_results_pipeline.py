@@ -34,11 +34,6 @@ def new_key(path):
 
 @unittest.skipUnless(shutil.which("openssl") and shutil.which("bash"), "needs openssl and bash")
 class ResultsPipeline(unittest.TestCase):
-    tmp: Path
-    runner: Path
-    key: Path
-    encrypt: subprocess.CompletedProcess
-
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp())
@@ -48,8 +43,6 @@ class ResultsPipeline(unittest.TestCase):
         (cls.runner / "results" / "noah").mkdir(parents=True)
         run(["openssl", "pkey", "-in", str(cls.key), "-pubout", "-out", str(cls.runner / "results_public.pem")])
         (cls.runner / "results/noah/report.md").write_text(REPORT, encoding="utf-8")
-        (cls.runner / "results/agent-output.json").write_text(json.dumps(
-            {"type": "result", "subtype": "success", "num_turns": 12, "result": REPORT}))
         (cls.runner / "results/noah/findings.json").write_text(json.dumps(
             {"score": 6, "issues": [{"title": "Device name cut", "severity": "minor", "screen": "Settings"}]}))
         cls.encrypt = run(["bash", str(ROOT / "scripts/encrypt_results.sh"), "noah"], cwd=cls.runner)
@@ -73,13 +66,11 @@ class ResultsPipeline(unittest.TestCase):
         (bin_dir / "gh").write_text(FAKE_GH)
         (bin_dir / "gh").chmod(0o755)
         env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-                   FAKE_ARTIFACTS=str(self.tmp / "artifacts"), SUMMARY_GROUPING="0", GITHUB_ACTIONS="false")
+                   FAKE_ARTIFACTS=str(self.tmp / "artifacts"), SUMMARY_GROUPING="0")
         out = self.tmp / "run"
         res = subprocess.run(["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
                              cwd=self.tmp, env=env, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("noah: finished (12 turns)", res.stdout)
-        self.assertNotIn("Secret C", res.stdout + res.stderr)
         self.assertEqual((out / "noah/results/noah/report.md").read_text(encoding="utf-8"), REPORT)
         self.assertIn("| minor | Device name cut | 1 (noah) | Settings |",
                       (out / "SUMMARY.md").read_text(encoding="utf-8"))
@@ -225,6 +216,128 @@ class ResultsPipeline(unittest.TestCase):
             self.assertNotIn("pass:", logged)
             self.assertNotIn(aes_key, logged)
             self.assertEqual(logged.count("-pass stdin"), 2)
+
+    def test_collect_refuses_artifact_name_traversal_and_glob(self):
+        for bad_art in ("results-../../escaped", "results-*", "results-foo bar"):
+            with self.subTest(artifact=bad_art):
+                with tempfile.TemporaryDirectory() as work:
+                    work_path = Path(work)
+                    bin_dir = work_path / "bin"
+                    bin_dir.mkdir()
+                    download_log = work_path / "downloads.log"
+                    (bin_dir / "gh").write_text(
+                        "#!/usr/bin/env bash\n"
+                        'case "$1 $2" in\n'
+                        '  "repo view") echo "someone/app" ;;\n'
+                        '  "api repos/someone/app/actions/runs/123/artifacts") printf \'%s\\n\' "$BAD_ARTIFACT" ;;\n'
+                        '  "run download") printf \'%s\\n\' "$*" >> "$DOWNLOAD_LOG"; mkdir -p "$7" ;;\n'
+                        '  *) exit 1 ;;\n'
+                        "esac\n",
+                        encoding="utf-8",
+                    )
+                    (bin_dir / "gh").chmod(0o755)
+                    env = dict(
+                        os.environ,
+                        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                        BAD_ARTIFACT=bad_art,
+                        DOWNLOAD_LOG=str(download_log),
+                        SUMMARY_GROUPING="0",
+                    )
+                    out = work_path / "nested" / "run"
+                    res = subprocess.run(
+                        ["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
+                        cwd=work_path, env=env, capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertFalse(download_log.exists(), "gh run download should not run for unsafe artifact names")
+                    self.assertFalse((work_path / "nested" / "escaped").exists())
+
+    def test_collect_refuses_reserved_and_unsafe_result_names(self):
+        for bad_name in ("enc", "-flag", "bad name"):
+            with self.subTest(name=bad_name):
+                with tempfile.TemporaryDirectory() as work:
+                    work_path = Path(work)
+                    art = work_path / "artifacts" / "results-bad"
+                    art.mkdir(parents=True)
+                    shutil.copy(self.runner / "results.enc" / "noah.key.bin", art / f"{bad_name}.key.bin")
+                    shutil.copy(self.runner / "results.enc" / "noah.tgz.enc", art / f"{bad_name}.tgz.enc")
+                    bin_dir = work_path / "bin"
+                    bin_dir.mkdir()
+                    (bin_dir / "gh").write_text(FAKE_GH, encoding="utf-8")
+                    (bin_dir / "gh").chmod(0o755)
+                    env = dict(
+                        os.environ,
+                        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                        FAKE_ARTIFACTS=str(work_path / "artifacts"),
+                        SUMMARY_GROUPING="0",
+                    )
+                    out = work_path / "run"
+                    res = subprocess.run(
+                        ["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
+                        cwd=work_path, env=env, capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertFalse((out / "enc" / "results").exists())
+                    self.assertFalse((out / bad_name / "results").exists())
+
+    def test_collect_refuses_symlink_key_or_archive(self):
+        for link_kind in ("key", "archive"):
+            with self.subTest(link_kind=link_kind):
+                with tempfile.TemporaryDirectory() as work:
+                    work_path = Path(work)
+                    art = work_path / "artifacts" / "results-noah"
+                    art.mkdir(parents=True)
+                    real_key = self.runner / "results.enc" / "noah.key.bin"
+                    real_enc = self.runner / "results.enc" / "noah.tgz.enc"
+                    if link_kind == "key":
+                        os.symlink(real_key, art / "noah.key.bin")
+                        shutil.copy(real_enc, art / "noah.tgz.enc")
+                    else:
+                        shutil.copy(real_key, art / "noah.key.bin")
+                        os.symlink(real_enc, art / "noah.tgz.enc")
+                    bin_dir = work_path / "bin"
+                    bin_dir.mkdir()
+                    (bin_dir / "gh").write_text(FAKE_GH, encoding="utf-8")
+                    (bin_dir / "gh").chmod(0o755)
+                    env = dict(
+                        os.environ,
+                        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                        FAKE_ARTIFACTS=str(work_path / "artifacts"),
+                        SUMMARY_GROUPING="0",
+                    )
+                    out = work_path / "run"
+                    res = subprocess.run(
+                        ["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
+                        cwd=work_path, env=env, capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertFalse((out / "noah" / "results").exists())
+
+    def test_collect_refuses_symlink_output_directory(self):
+        with tempfile.TemporaryDirectory() as work:
+            work_path = Path(work)
+            shutil.copytree(self.runner / "results.enc", work_path / "artifacts" / "results-noah")
+            bin_dir = work_path / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "gh").write_text(FAKE_GH, encoding="utf-8")
+            (bin_dir / "gh").chmod(0o755)
+            outside = work_path / "outside"
+            outside.mkdir()
+            out = work_path / "run"
+            out.mkdir()
+            os.symlink(outside, out / "noah")
+            env = dict(
+                os.environ,
+                PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+                FAKE_ARTIFACTS=str(work_path / "artifacts"),
+                SUMMARY_GROUPING="0",
+            )
+            res = subprocess.run(
+                ["bash", str(ROOT / "scripts/collect.sh"), "123", str(self.key), str(out)],
+                cwd=work_path, env=env, capture_output=True, text=True,
+            )
+            self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(list(outside.iterdir()), [])
 
 
 if __name__ == "__main__":

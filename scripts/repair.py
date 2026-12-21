@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -87,8 +88,11 @@ def last_json_object(text):
 
 def cost_of(output):
     """Cost fields of a `claude -p --output-format json` result."""
-    usage = output.get("usage") or {}
-    return {"model": ",".join(sorted((output.get("modelUsage") or {}).keys())) or os.environ.get("MODEL"),
+    raw_usage = output.get("usage")
+    usage = raw_usage if isinstance(raw_usage, dict) else {}
+    raw_model_usage = output.get("modelUsage")
+    model_usage = raw_model_usage if isinstance(raw_model_usage, dict) else {}
+    return {"model": ",".join(sorted(str(k) for k in model_usage.keys())) or os.environ.get("MODEL"),
             "price_usd": output.get("total_cost_usd"), "turns": output.get("num_turns"), "duration_ms": output.get("duration_ms"),
             "tokens_in": usage.get("input_tokens"), "tokens_out": usage.get("output_tokens"),
             "tokens_cache_read": usage.get("cache_read_input_tokens"), "tokens_cache_write": usage.get("cache_creation_input_tokens")}
@@ -112,16 +116,37 @@ def read_rule(path):
         return f"Read(/{resolved.as_posix()})"
 
 
+def _parse_agent_output(printed):
+    """Parse `claude -p --output-format json` stdout into its result dict, or None."""
+    raw = (printed or "").strip()
+    output = None
+    if raw:
+        try:
+            output = json.loads(raw)
+        except ValueError:
+            idx = raw.find("{")
+            if idx >= 0:
+                try:
+                    output = json.loads(raw[idx:])
+                except ValueError:
+                    output = None
+    if isinstance(output, list):   # some versions print every message: the result comes last
+        output = next((m for m in reversed(output) if isinstance(m, dict) and m.get("type") == "result"), None)
+    return output if isinstance(output, dict) else None
+
+
 def ask_agent(prompt, env, run, folder, screenshot=None):
     """(proposal or None, cost fields). The agent may only read the attempt's screenshot."""
     allowed = read_rule(screenshot if screenshot is not None else folder / "screen.png")
+    cli = (env.get("MODEL") or "").split(":")[0]
+    if cli in ("codex", "gemini", "opencode"):   # repair runs on Claude Code only (#14)
+        return None, {"error": f"repair needs a Claude model: model {cli} runs the testers only"}
     args = ["claude", "-p", prompt, "--model", env.get("MODEL") or "sonnet", "--max-turns", "6",
             "--output-format", "json", "--tools", "Read", "--allowedTools", allowed]
     code, printed = run(args, str(ROOT), env, 600)
     (folder / "agent-output.json").write_text(printed, encoding="utf-8")
-    try:
-        output = json.loads(printed[printed.find("{"):])
-    except ValueError:
+    output = _parse_agent_output(printed)
+    if output is None:
         return None, {"error": f"the agent printed no result (exit {code})"}
     return last_json_object(str(output.get("result", ""))), cost_of(output)
 
@@ -143,8 +168,11 @@ def repair_trace(trace_path, ecr, env, tools, out, attempts, run, replay_once, f
     replay_once(path) -> (outcome, divergences) replays a trace once from a fresh state;
     fresh_start() clears the app before `ecr repair`."""
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    name = SAFE.sub("", str(trace.get("id", trace_path.stem)))
+    repairs_root = (out / "repairs").resolve()
+    name = SAFE.sub("", str(trace.get("id") or "")).lstrip(".") or SAFE.sub("", trace_path.stem).lstrip(".") or "trace"
     work = out / "repairs" / name
+    if work.resolve().parent != repairs_root:
+        raise ValueError(f"unsafe trace repair path: {work}")
     work.mkdir(parents=True, exist_ok=True)
     before = oracles_sha256(trace)
     public = {"id": trace.get("id"), "oraclesSha256Before": before, "attempts": []}
@@ -173,9 +201,17 @@ def repair_trace(trace_path, ecr, env, tools, out, attempts, run, replay_once, f
             continue
         candidate = folder / trace_path.name
         shutil.copy(trace_path, candidate)
-        params = trace_path.with_name(trace_path.name.replace(".trace.json", ".params.json"))
-        if params.exists():
-            shutil.copy(params, folder / params.name)
+        params_name = (trace_path.name[:-len(".trace.json")] + ".params.json"
+                       if trace_path.name.endswith(".trace.json")
+                       else "trace.params.json" if trace_path.name == "trace.json" else None)
+        if params_name:
+            params = trace_path.with_name(params_name)
+            try:
+                st = params.lstat()
+            except OSError:
+                st = None
+            if params != trace_path and st is not None and stat.S_ISREG(st.st_mode):
+                shutil.copy(params, folder / params.name)
         fresh_start()
         code, said = run(["node", "packages/cli/src/main.ts", "repair", str(candidate.resolve()), "--adapter",
                           "packages/adapter-maestro/src/index.ts", "--step", step_id, "--action", json.dumps(action, ensure_ascii=False),

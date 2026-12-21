@@ -3,20 +3,25 @@ pasted (simulator pasteboard + Cmd+V), so accents and symbols survive and iOS
 autocorrect cannot change it. Usage: python3 scripts/ios/type.py "text" """
 import os, subprocess, sys, unicodedata
 
-strict = sys.argv[1:] == ["--stdin", "--strict"]
-UDID = os.environ["UDID"]
-t = sys.stdin.buffer.read().decode() if strict else sys.argv[1]
+
+def type_text(text, udid, run=subprocess.run):
+    def axe(*a):
+        return run(["axe", *a, "--udid", udid], capture_output=True, text=True)
+
+    axe("key-combo", "--modifiers", "227", "--key", "4")   # Cmd+A
+    axe("key", "42")                                        # delete
+    axe("key-sequence", "--keycodes", ",".join(["42"] * 60), "--delay", "0.02")
+    if text == "":
+        print("typed: check it on the next screenshot")
+        return 0
+    paste = run(["xcrun", "simctl", "pbcopy", udid], input=text, text=True, capture_output=True)
+    r = axe("key-combo", "--modifiers", "227", "--key", "25") if paste.returncode == 0 else paste  # Cmd+V
+    if r.returncode:  # fallback: key by key, US layout, no accents
+        ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+        r = run(["axe", "type", "--udid", udid, "--", ascii_text], capture_output=True, text=True)
+    print("failed: " + (r.stderr or r.stdout or "")[-300:] if r.returncode else "typed: check it on the next screenshot")
+    return r.returncode
 
 
-def axe(*a):
-    return subprocess.run(["axe", *a, "--udid", UDID], capture_output=True, text=True, check=strict)
-
-
-axe("key-combo", "--modifiers", "227", "--key", "4")   # Cmd+A
-axe("key", "42")                                        # delete
-axe("key-sequence", "--keycodes", ",".join(["42"] * 60), "--delay", "0.02")
-paste = subprocess.run(["xcrun", "simctl", "pbcopy", UDID], input=t, text=True, capture_output=True, check=strict)
-r = axe("key-combo", "--modifiers", "227", "--key", "25") if paste.returncode == 0 else paste  # Cmd+V
-if r.returncode:  # fallback: key by key, US layout, no accents
-    r = axe("type", unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode())
-print("failed: " + (r.stderr or r.stdout)[-300:] if r.returncode else "typed: check it on the next screenshot")
+if __name__ == "__main__":
+    type_text(sys.argv[1], os.environ["UDID"])

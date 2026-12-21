@@ -78,6 +78,17 @@ class AndroidCheck(unittest.TestCase):
         line = a11y.android(ET.fromstring(f"<hierarchy>{nodes}</hierarchy>"), 160, 1080, 2400)
         self.assertIn("6 controls with no name at (20,30) (120,30) (220,30) (320,30) and 2 more", line)
 
+    def test_non_positive_density_skips_size_check(self):
+        named = ET.fromstring('<hierarchy><node clickable="true" text="OK" bounds="[100,100][500,300]"/></hierarchy>')
+        unnamed = ET.fromstring('<hierarchy><node clickable="true" text="" bounds="[100,100][140,140]"/></hierarchy>')
+        for bad_density in (0, -160):
+            with self.subTest(density=bad_density):
+                self.assertIsNone(a11y.android(named, bad_density, 1080, 2400))
+                self.assertEqual(
+                    a11y.android(unnamed, bad_density, 1080, 2400),
+                    "accessibility check (confirm on the screenshot): 1 control with no name at (120,120)",
+                )
+
 
 class IosCheck(unittest.TestCase):
     def test_full_line(self):
@@ -103,6 +114,22 @@ class IosCheck(unittest.TestCase):
 
     def test_clean_screen_passes(self):
         self.assertIsNone(a11y.ios(ios_app(button("Continue", 20, 600, 335, 50)), 375, 667))
+
+    def test_malformed_frames_are_ignored(self):
+        malformed = [
+            {"type": "Button", "AXLabel": "ListFrame", "frame": [0, 0, 20, 20]},
+            {"type": "Button", "AXLabel": "NoneWidth", "frame": {"x": 10, "y": 10, "width": None, "height": 20}},
+            {"type": "Button", "AXLabel": "NoneX", "frame": {"x": None, "y": 10, "width": 20, "height": 20}},
+            {"type": "Button", "AXLabel": "MissingXY", "frame": {"width": 20, "height": 20}},
+        ]
+        for node in malformed:
+            with self.subTest(label=node["AXLabel"]):
+                self.assertIsNone(a11y.ios(ios_app(node), 375, 667))
+        line = a11y.ios(ios_app(*malformed, button("Close", 20, 100, 28, 28)), 375, 667)
+        self.assertEqual(
+            line,
+            'accessibility check (confirm on the screenshot): 1 touch target under 44 pt: "Close" 28x28 pt at (34,114)',
+        )
 
 
 

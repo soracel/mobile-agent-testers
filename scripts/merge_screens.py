@@ -52,9 +52,14 @@ def describe(run, group_id, group):
     names = []
     for e in elements:
         name = (e["label"] or e["id"])[:40]
-        if name and name not in names:
-            names.append(("*" if e["clickable"] else "") + name)
-    return f'{group_id}: {", ".join(sorted(set(who)))} | {group["title"] or "?"} | {"; ".join(names[:25])}'
+        if not name:
+            continue
+        entry = ("*" if e["clickable"] else "") + name
+        if entry not in names:
+            names.append(entry)
+            if len(names) == 25:
+                break
+    return f'{group_id}: {", ".join(sorted(set(who)))} | {group["title"] or "?"} | {"; ".join(names)}'
 
 
 def ask_claude(cards, model):
@@ -73,15 +78,25 @@ def apply(roots, run, pairs):
     """Writes each pair as a sameAs of the second card's first screenshot. Returns how many were new."""
     groups, written = run["groups"], 0
     for pair in pairs if isinstance(pairs, list) else []:
-        if not (isinstance(pair, list) and len(pair) == 2 and all(g in groups for g in pair) and pair[0] != pair[1]):
+        if not (isinstance(pair, list) and len(pair) == 2
+                and all(isinstance(g, str) and g in groups for g in pair) and pair[0] != pair[1]):
             continue
         to, moved = groups[pair[0]]["members"][0], groups[pair[1]]["members"][0]
         folder = dashboard.locate(roots, moved["key"])
         if not folder:
             continue
         path = folder / "trace.notes.json"
-        notes = dashboard.read_json(path) or {"schema": dashboard.NOTES_SCHEMA, "screens": {}}
-        same = notes.setdefault("sameAs", {})
+        if path.is_symlink():
+            continue
+        regular = dashboard.regular_file(folder, "trace.notes.json")
+        if path.exists() and regular is None:
+            continue
+        raw = dashboard.read_json(regular)
+        notes = raw if isinstance(raw, dict) and raw else {"schema": dashboard.NOTES_SCHEMA, "screens": {}}
+        same = notes.get("sameAs")
+        if not isinstance(same, dict):
+            same = {}
+            notes["sameAs"] = same
         if moved["nn"] in same:   # a merge made by hand stays
             continue
         same[moved["nn"]] = {"key": to["key"], "nn": to["nn"], "by": "claude"}

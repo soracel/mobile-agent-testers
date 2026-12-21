@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Open an issue before you start, to say what you want to build: two people won't work on the same thing, and we can agree on the shape before you write code. Small pull requests get merged faster than big ones.
+Thanks for helping. Read [docs/scope.md](docs/scope.md) first: it says what the project does not do, so a pull request outside it will be closed. Open an issue before you start, to say what you want to build: two people won't work on the same thing, and we can agree on the shape before you write code. Small pull requests get merged faster than big ones.
 
 ## Before you open a pull request
 
@@ -8,36 +8,24 @@ Thanks for helping. Open an issue before you start, to say what you want to buil
 - Scripts run on GitHub's macOS runners too: keep them working with the bash 3.2 of macOS (no `mapfile`, expand empty arrays as `${ARR[@]+"${ARR[@]}"}`) and with Python 3.9.
 - The logs of a public repo are public. Never print a report, a screenshot path with user data, a key or a secret value: print counts and statuses only, like [scripts/build/args.sh](scripts/build/args.sh) and [scripts/agent_status.py](scripts/agent_status.py) do.
 - [skills/mobile-agent-testers/SKILL.md](skills/mobile-agent-testers/SKILL.md) and [plugins/mobile-agent-testers/skills/setup/SKILL.md](plugins/mobile-agent-testers/skills/setup/SKILL.md) must stay identical (a test checks it).
+- A security fix: report it privately first ([SECURITY.md](SECURITY.md)), then open the pull request once we agree on it.
+- [.github/workflows/agent-testers.yml](.github/workflows/agent-testers.yml) has 25 inputs, GitHub's maximum: a pull request that adds one breaks every run, and the tests do not catch it. Fold the new setting into an existing input instead.
+- What the tests cover, by area: [docs/self-tests.md](docs/self-tests.md). A fix to untrusted files, secrets or the agents' tools needs a test there.
 - Say how you tested. If you ran it on real emulators or simulators, a link to the run helps.
 
-The README exists in seven languages (translations in [i18n/](i18n/)). Change the English one; the translations can follow in the same pull request or a later one.
+The README exists in 14 languages (translations in [i18n/](i18n/)). Change the English one; the translations can follow in the same pull request or a later one.
 
 ## Ideas, and where each one starts
 
-### Mobile persona runs with Codex
+### Other agent CLIs (OpenCode, Codex CLI, Gemini CLI, Goose...)
 
-Run the offline [Android](tests/test_codex_android.py) and [iOS](tests/test_codex_ios.py) tests with `python3 -m unittest discover -s tests -p 'test_codex_*.py' -v`. They use a loopback socket, a stand-in model and CLI, and the same device server as a persona run. The [live fixture](docs/codex-proof.md) checks the pinned CLI separately.
+The agent is one command per platform: the `claude -p` call in [scripts/ios/run_agent.sh](scripts/ios/run_agent.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh). Everything else is plain: the tools are scripts (`screen.py`, `gesture.sh` or `adb`, `type.py`) and the mission is a Markdown brief ([AGENT_BRIEF.md](AGENT_BRIEF.md), or a file of [briefs/](briefs/)). The agent's own instructions are [SYSTEM_PROMPT.md](SYSTEM_PROMPT.md), passed with `--system-prompt`: it replaces Claude Code's default one, which is written for coding work, so keep it short (it is sent on every turn) and leave the mission in the brief.
 
-For either mobile runner, set `MODEL=codex:<model-id>` or pass the planned `AGENT=codex` and unprefixed `MODEL`. Use a bundled model, a [supported brief](docs/configuration.md#codex-briefs) in `BRIEF` and the usual platform setup variables. For direct reproduction runs, prepare a nonempty UTF-8 `bug_report.md` in the checkout and set `BRIEF=briefs/reproduce.md`.
-
-- For Android, select a disposable emulator with `ANDROID_SERIAL`. Gestures use real pixels.
-- For iOS, set `UDID` to the UUID of a booted disposable Simulator with the persona's language and keyboard configured. Provide the Simulator app under `app/`. The runner uses AXe and Pillow to return screenshots and element centres in points.
-
-Both runners use `OPENAI_API_KEY` and API billing. Screenshots and visible text reach the model. Keep the whole `results/` directory private. `CODEX_MAX_ACTIONS` and `CODEX_TIMEOUT_MINUTES` default to 40 and 20. A warning and an incomplete status in `results/agent-output.json` mean the evidence could not be verified. See [hosted dispatch](docs/configuration.md#codex-in-github-actions).
-
-For offline dispatch through encrypted collection, install the optional test dependencies once with `npm install --prefix tests --no-save --no-package-lock --ignore-scripts @actions/expressions@0.3.62 yaml@2.9.1`. Then run the Python suite as above.
-
-To exercise the installed Codex CLI with a simulated provider and devices, run `CODEX_CLI_TEST=1 python3 -m unittest discover -s tests -p 'test_codex_*.py' -k test_installed_codex -v`. This uses a temporary home and a synthetic key. See the [hosted release checks](docs/codex-hosted.md) for prerequisites and the separate GitHub Actions run.
-
-After decryption, check the **Codex persona runs** section of `SUMMARY.md` before interpreting an empty issue list. Incomplete runs stay out of the scores and clean counts. Check the reason in `results/agent-output.json` and the private `agent-events.jsonl`, `agent-errors.txt` and `device.log` alongside it. The status reader reports device actions and available token counts. Cached and reasoning tokens are breakdowns of usage, so don't add them to the input and output counts.
-
-### Other agent CLIs (OpenCode, Gemini CLI, Goose...)
-
-[scripts/mobile_agent.sh](scripts/mobile_agent.sh) launches Claude Code for both mobile platforms. The [iOS](scripts/ios/run_agent.sh) and [Android](scripts/android/run_agent.sh) runners supply the prompt and device commands. The mission comes from [AGENT_BRIEF.md](AGENT_BRIEF.md) or a file in [briefs/](briefs/).
+A good shape: an `agent` input in [.github/workflows/agent-testers.yml](.github/workflows/agent-testers.yml) (default: Claude Code), and one sourced script that builds the command for each CLI, next to [scripts/llm_env.sh](scripts/llm_env.sh).
 
 The CLI must be able to run shell commands headless, limited to the tools of the brief (today's allowlist is in `--allowedTools`), read the PNG that `screen.py` writes, write two files under `results/<persona>/`, and stop on its own. [scripts/agent_status.py](scripts/agent_status.py) reads Claude Code's JSON output to say how a run ended: add the new CLI's output there, with tests.
 
-Test both entry points offline with stand-ins for the CLI and device tools, as in [tests/test_mobile_agent.py](tests/test_mobile_agent.py).
+Test it offline with a stand-in for the CLI on `PATH`, like [tests/test_build_args.py](tests/test_build_args.py) does for `flutter`.
 
 ### Web apps
 
@@ -52,7 +40,7 @@ Test offline with `python3 -m unittest tests.test_web`. With Playwright and its 
 
 ### Physical Android phones
 
-On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator. It changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with [scripts/android/boot.sh](scripts/android/boot.sh). A `device: physical` option would skip both and use the phone that `adb devices` lists.
+On a self-hosted runner with a phone plugged in over USB. [scripts/android/run_agent.sh](scripts/android/run_agent.sh) assumes an emulator: it changes the language with `adb root`, which retail phones refuse, and the workflow starts the emulator with android-emulator-runner. A `device: physical` option would skip both and use the phone that `adb devices` lists.
 
 ### New personas
 
@@ -66,7 +54,7 @@ On Android, these are `adb shell settings put` calls (`secure high_text_contrast
 
 ### Other CI
 
-The workflow uses a GitHub Actions job matrix, macOS runners and a Linux runner with KVM for Android. Other CI systems can reuse the build scripts, persona tools and [encryption script](scripts/encrypt_results.sh).
+The workflow is written for GitHub Actions (job matrix, macOS runners, android-emulator-runner). The build scripts, the persona tools and the encryption ([scripts/encrypt_results.sh](scripts/encrypt_results.sh)) are portable: a GitLab CI, Bitrise or Codemagic version would reuse them.
 
 [.gitlab-ci.yml](.gitlab-ci.yml) runs the offline checks on GitLab, and the Android testers on a runner with KVM that reuses [scripts/build/android.sh](scripts/build/android.sh) and [scripts/android/run_agent.sh](scripts/android/run_agent.sh) unchanged; iOS still needs a macOS runner. Bitrise and Codemagic are still open: one per issue.
 

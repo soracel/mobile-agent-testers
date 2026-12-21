@@ -53,6 +53,40 @@ class Matrix(unittest.TestCase):
         names = [p["id"] for p in PERSONAS if p["platform"] == "android"][:3]
         self.assertEqual([r["persona"] for r in rows("android", " , ".join(reversed(names)))], names[::-1])
 
+    def test_unknown_platform_stops_the_run(self):
+        for bad_platform in ("android\nevil=1", "iOS"):
+            with self.subTest(platform=bad_platform):
+                out = matrix(bad_platform, "none")
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn("Unknown platform", out.stderr)
+                self.assertEqual(out.stdout, "")
+
+    def test_null_device_uses_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pfile = Path(tmp) / "personas.json"
+            samples = [
+                {"id": "a_null", "platform": "android", "device": None},
+                {"id": "i_null", "platform": "ios", "device": None},
+                {"id": "w_null", "platform": "web", "device": None},
+            ]
+            pfile.write_text(json.dumps(samples), encoding="utf-8")
+
+            android_row = rows("android", "a_null", cwd=tmp)[0]
+            self.assertEqual(android_row["theme"], "light")
+            self.assertEqual(android_row["profile"], "pixel_6")
+            self.assertEqual(android_row["api"], 34)
+            self.assertEqual(android_row["network"], "")
+
+            ios_row = rows("ios", "i_null", cwd=tmp)[0]
+            self.assertEqual(ios_row["theme"], "light")
+            self.assertEqual(ios_row["simulator"], "iPhone 16")
+            self.assertEqual(ios_row["reduce_motion"], "false")
+
+            web_row = rows("web", "w_null", cwd=tmp)[0]
+            self.assertEqual(web_row["theme"], "light")
+            self.assertEqual(web_row["emulate"], "iPhone 15")
+            self.assertEqual(web_row["reduce_motion"], "false")
+
     def test_unknown_persona_stops_the_run(self):
         out = matrix("android", "nobody")
         self.assertNotEqual(out.returncode, 0)

@@ -257,6 +257,68 @@ class ParsingAndEdgeCases(unittest.TestCase):
                  "screens": ["../../secret.txt", "/etc/passwd", "..", ".hidden", "07"]}]}})
             self.assertEqual(draft_issues.load_persona_screenshots(run_dir)[("anna", "bad path")], ["anna/results/anna/07.png"])
 
+    def test_non_list_issues_in_findings_are_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d)
+            write_run(run_dir, {
+                "anna": {"issues": 42},
+                "noah": {"issues": True},
+                "kenji": {"issues": "bad"},
+                "olga": {"issues": [{"title": "Real bug", "screens": ["01"]}]},
+            })
+            self.assertEqual(
+                draft_issues.load_persona_screenshots(run_dir),
+                {("olga", "real bug"): ["olga/results/olga/01.png"]},
+            )
+
+    def test_symlinked_findings_and_parent_are_skipped_mocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d)
+            write_run(run_dir, {"anna": {"issues": [{"title": "Leaked", "screens": ["01"]}]}})
+            findings_file = run_dir / "anna" / "results" / "anna" / "findings.json"
+            real_lstat = Path.lstat
+
+            def fake_lstat(path_self):
+                if path_self == findings_file:
+                    return os.stat_result((stat.S_IFLNK | 0o777, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+                return real_lstat(path_self)
+
+            with mock.patch.object(Path, "lstat", fake_lstat):
+                self.assertEqual(draft_issues.load_persona_screenshots(run_dir), {})
+
+            parent_dir = run_dir / "anna" / "results"
+            real_is_symlink = Path.is_symlink
+
+            def fake_is_symlink(path_self):
+                if path_self == parent_dir:
+                    return True
+                return real_is_symlink(path_self)
+
+            with mock.patch.object(Path, "is_symlink", fake_is_symlink):
+                self.assertEqual(draft_issues.load_persona_screenshots(run_dir), {})
+
+    def test_real_symlinked_findings_and_parent_dir_are_skipped(self):
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d)
+            run_dir = base / "run"
+            outside_file = base / "outside.json"
+            outside_file.write_text(json.dumps({"issues": [{"title": "Outside", "screens": ["01"]}]}), encoding="utf-8")
+            outside_dir = base / "outside_dir"
+            outside_dir.mkdir()
+            (outside_dir / "findings.json").write_text(
+                json.dumps({"issues": [{"title": "Outside dir", "screens": ["02"]}]}), encoding="utf-8"
+            )
+            file_folder = run_dir / "anna" / "results" / "anna"
+            file_folder.mkdir(parents=True)
+            dir_parent = run_dir / "noah" / "results"
+            dir_parent.mkdir(parents=True)
+            try:
+                os.symlink(outside_file, file_folder / "findings.json")
+                os.symlink(outside_dir, dir_parent / "noah", target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+            self.assertEqual(draft_issues.load_persona_screenshots(run_dir), {})
+
     def test_create_issue_handles_missing_repo_file_not_found_and_timeout(self):
         draft = {"title": "Bug", "body": "Body\n"}
         ok, msg = draft_issues.create_issue("gh", draft, "")
@@ -270,6 +332,43 @@ class ParsingAndEdgeCases(unittest.TestCase):
             ok, msg = draft_issues.create_issue("gh", draft, "you/app")
             self.assertFalse(ok)
             self.assertIn("timed out", msg)
+
+    def test_screenshots_for_rejects_traversal_absolute_drive_and_backticks(self):
+        finding = {
+            "title": "Screen leak",
+            "personas": ["anna"],
+            "screens": [
+                "/etc/passwd.png",
+                r"..\..\secret.png",
+                r"C:\secret.png",
+                r"\\server\share\secret.png",
+                "bad`shot.png",
+                "ctrl\x00shot.png",
+                "valid/05.png",
+            ],
+            "reports": [],
+        }
+        self.assertEqual(draft_issues.screenshots_for(finding, {}), ["valid/05.png"])
+
+    def test_build_draft_neutralizes_backtick_breakout_and_newline_injection(self):
+        evil_persona = "anna`![](https://evil.example)`"
+        evil_reporter = "noah`![](https://evil.example)`"
+        finding = {
+            "severity": "major\n## Injected severity",
+            "title": "Button clipped\n## Injected title",
+            "personas": [evil_persona],
+            "screens": ["Home\n@admin"],
+            "class": "layout\r\n## Injected class",
+            "reports": [{"persona": evil_reporter, "severity": "minor\n# Heading", "title": "Sub\n@team"}],
+        }
+        draft = draft_issues.build_draft(finding, {}, {})
+        self.assertNotIn("\n", draft["title"])
+        self.assertNotIn("\r", draft["title"])
+        body_lines = draft["body"].splitlines()
+        self.assertFalse(any(line.lstrip().startswith(("## Injected", "# Heading", "@admin", "@team")) for line in body_lines))
+        self.assertIn(f"- `` {evil_persona} ``", body_lines)
+        self.assertIn(f"- `` {evil_reporter} `` (minor # Heading): Sub @team", body_lines)
+        self.assertEqual(draft_issues.format_device(evil_persona, {}), f"`` {evil_persona} ``")
 
 
 if __name__ == "__main__":

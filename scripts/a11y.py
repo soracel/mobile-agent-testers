@@ -11,6 +11,10 @@ import re
 MAX_LISTED = 4
 
 
+def _is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def _line(noname, small, unit, minimum):
     parts = []
     if noname:
@@ -57,6 +61,7 @@ def android(root, density, w, h):
     """root: <hierarchy> element of `uiautomator dump`; density: dpi from `wm density`; w, h: screen in pixels."""
     noname, small, seen = [], [], set()
     screen = (0, 0, w, h)
+    valid_density = _is_number(density) and density > 0
 
     def visit(n, scrolls):
         b = _bounds(n)
@@ -72,9 +77,10 @@ def android(root, density, w, h):
                 big = (x2 - x1) * (y2 - y1) > 0.4 * w * h
                 if not name and not big:
                     noname.append((cx, cy))
-                wdp, hdp = round((x2 - x1) * 160 / density), round((y2 - y1) * 160 / density)
-                if min(wdp, hdp) < 48 and not _cut(b, scrolls + [screen], hdp <= wdp):
-                    small.append((name[:30], wdp, hdp, cx, cy))
+                if valid_density:
+                    wdp, hdp = round((x2 - x1) * 160 / density), round((y2 - y1) * 160 / density)
+                    if min(wdp, hdp) < 48 and not _cut(b, scrolls + [screen], hdp <= wdp):
+                        small.append((name[:30], wdp, hdp, cx, cy))
         for c in n:
             if c.tag == "node":
                 visit(c, scrolls)
@@ -122,16 +128,18 @@ def ios(tree, wpt, hpt):
         kind = _ios_kind(n)
         if "Keyboard" in kind or kind == "Key":
             return
-        f = n.get("frame") or {}
+        f = n.get("frame")
         box = None
-        if f.get("width", 0) > 0 and f.get("height", 0) > 0:
-            box = (f["x"], f["y"], f["x"] + f["width"], f["y"] + f["height"])
+        if isinstance(f, dict):
+            x, y, fw, fh = f.get("x"), f.get("y"), f.get("width"), f.get("height")
+            if _is_number(x) and _is_number(y) and _is_number(fw) and _is_number(fh) and fw > 0 and fh > 0:
+                box = (x, y, x + fw, y + fh)
         if box and kind in SCROLLING:
             scrolls = scrolls + [box]
         if box and kind in ACTIVE and n.get("enabled", True) is not False:
             x1, y1, x2, y2 = box
             cx, cy = round((x1 + x2) / 2), round((y1 + y2) / 2)
-            on_screen = 0 <= cx < wpt and 0 <= cy < hpt
+            on_screen = 0 <= cx <= wpt and 0 <= cy <= hpt
             if on_screen and (cx, cy, kind) not in seen:
                 seen.add((cx, cy, kind))
                 name = _ios_name(n)

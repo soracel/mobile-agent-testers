@@ -26,12 +26,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import device_state  # noqa: E402
-from codex_runner.limits import seconds_before_upload  # noqa: E402
 
 ADAPTER = "packages/adapter-maestro/src/index.ts"
 CLI = "packages/cli/src/main.ts"
 # Names of environment variables the tools do not get: model keys and every other secret of the run
-SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSPHRASE|PASSWORD|^ANTHROPIC_|^CLAUDE_|^LLM_", re.I)
+SECRET = re.compile(r"KEY|TOKEN|SECRET|PASSPHRASE|PASSWORD|WEBHOOK|^ANTHROPIC_|^CLAUDE_|^LLM_|^REPLAY_PARAMS$", re.I)
 HEAD = re.compile(r"^(pass|bug|fixed|FAIL)\s+\S+ \(\S+, (\d+) ms\)")
 DIVERGENCE = re.compile(r"^\s{6}([a-z_]+)(?:  step ([^\s:]+))?(?:  oracle ([^\s:]+))?(?::|$)")
 STATUS = {"pass": "pass", "bug": "known_bug", "fixed": "fixed", "FAIL": "fail"}
@@ -40,7 +39,8 @@ STATUS = {"pass": "pass", "bug": "known_bug", "fixed": "fixed", "FAIL": "fail"}
 def tool_env(env, values, debug_dir):
     """The environment of the tools: no secret, and the typed texts under the names the trace gives them."""
     clean = {name: value for name, value in env.items() if not SECRET.search(name)}
-    clean.update({f"ECR_PARAM_{name}": text for name, text in values.items()})
+    if isinstance(values, dict):
+        clean.update({f"ECR_PARAM_{name}": "" if text is None else str(text) for name, text in values.items()})
     clean["ECR_MAESTRO_DEBUG"] = str(debug_dir)
     clean["MAESTRO_CLI_NO_ANALYTICS"] = "1"
     return clean
@@ -54,10 +54,8 @@ def read_result(output):
         if head:
             result = {"status": STATUS[head.group(1)], "ms": int(head.group(2))}
             continue
-        if result is None or "reason" in result or result["status"] not in ("fail", "known_bug"):
-            continue
-        found = DIVERGENCE.match(line)
-        if found:
+        found = DIVERGENCE.match(line) if result and "reason" not in result else None
+        if found and result["status"] in ("fail", "known_bug"):
             result["reason"] = found.group(1)
             for key, value in (("step", found.group(2)), ("oracle", found.group(3))):
                 if value:
@@ -124,10 +122,13 @@ def replay(results, ecr, env, timeout=1200, run=run_tool):
     if not trace_path.exists():
         return {"status": "no_trace"}, [], ""
     trace = json.loads(trace_path.read_text(encoding="utf-8"))
-    steps = [step for step in trace.get("steps", []) if isinstance(step, dict)]
+    raw_steps = trace.get("steps") if isinstance(trace, dict) else None
+    steps = [step for step in raw_steps if isinstance(step, dict)] if isinstance(raw_steps, list) else []
     try:
         values = json.loads((results / "trace.params.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        values = {}
+    if not isinstance(values, dict):
         values = {}
     tools = tool_env(env, values, results / "replay-debug")
     printed = []
@@ -144,9 +145,9 @@ def replay(results, ecr, env, timeout=1200, run=run_tool):
     code, _ = ecr_command("compile", "--out", str(results.resolve()))
     if code != 0:
         return {"status": "not_compiled"}, steps, "\n".join(printed)
-    app_id = str((steps[0].get("action") or {}).get("appId", "")) if steps else ""
-    phone = {name: value for name, value in env.items() if not SECRET.search(name) and name != "REPLAY_PARAMS"}   # for adb
-    first = (steps[0].get("action") or {}) if steps else {}
+    first = steps[0].get("action") if steps and isinstance(steps[0].get("action"), dict) else {}
+    app_id = str(first.get("appId") or "")
+    phone = {name: value for name, value in env.items() if not SECRET.search(name)}   # for adb
     fresh = device_state.fresh_start(run, phone, app_id) if first.get("kind") == "launchApp" and first.get("clearState") is True else None
     since = device_state.phone_time(run, phone)   # after the fresh start: the log then shows what the replay itself did
     started = time.time()
@@ -176,19 +177,9 @@ def main(argv=None, run=run_tool):
     args = parser.parse_args(argv)
 
     results = Path(args.results)
-
-    def run_before_upload(command, cwd, env, timeout):
-        # A long Codex mission can leave less than a full replay window.
-        remaining = seconds_before_upload()
-        if remaining <= 0:
-            raise TimeoutError("Replay stopped to leave time for encrypted collection.")
-        return run(command, cwd, env, min(timeout, remaining))
-
     try:
-        result, steps, printed = replay(results, Path(args.ecr), dict(os.environ), args.timeout, run_before_upload)
-    except TimeoutError as error:
-        result, steps, printed = {"status": "timeout"}, [], str(error)
-    except (OSError, ValueError, AttributeError) as error:
+        result, steps, printed = replay(results, Path(args.ecr), dict(os.environ), args.timeout, run)
+    except (OSError, ValueError, AttributeError, TypeError) as error:
         result, steps, printed = {"status": "not_run"}, [], f"{type(error).__name__}: {error}\n"
     step_ids = [step.get("id") for step in steps]
     line = summary(result, step_ids, steps)

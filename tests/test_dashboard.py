@@ -9,6 +9,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -60,6 +61,33 @@ class Run(unittest.TestCase):
         moved["steps"].reverse()
         self.assertIn("the first step of a mobile trace must be launchApp", dashboard.check_trace(moved))
         self.assertEqual(dashboard.check_trace([]), ["the trace is not a JSON object"])
+
+    def test_check_trace_handles_malformed_null_and_non_container_fields(self):
+        malformed = {
+            "schema": "ecr.trace/0",
+            "adapter": None,
+            "steps": [{"id": "s1", "action": None, "checkpoints": 1}],
+        }
+        problems = dashboard.check_trace(malformed)
+        self.assertTrue(problems)
+        self.assertIn("step s1 has no action", problems)
+
+        mobile_null_action = {
+            "schema": "ecr.trace/0",
+            "adapter": {"id": "mobile-maestro"},
+            "steps": [{"id": "s1", "action": None}],
+        }
+        problems = dashboard.check_trace(mobile_null_action)
+        self.assertIn("step s1 has no action", problems)
+        self.assertIn("the first step of a mobile trace must be launchApp", problems)
+
+        bad_checkpoints = {
+            "schema": "ecr.trace/0",
+            "adapter": {"id": "mobile-maestro"},
+            "steps": [{"id": "s1", "action": {"kind": "launchApp"}, "checkpoints": 1}],
+        }
+        problems = dashboard.check_trace(bad_checkpoints)
+        self.assertTrue(problems)
 
     def test_the_map_maker_is_marked_and_finds_a_screen_no_persona_reached(self):
         run = dashboard.load_run(self.root)
@@ -119,6 +147,44 @@ class CraftedScreenTree(unittest.TestCase):
         self.assertEqual(dashboard.screen_elements(folder / "02.xml"), [])
         self.assertEqual(dashboard.screen_layout(folder / "02.xml"), [])
 
+    def test_deeply_nested_screen_tree_does_not_hit_recursion_limit(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        depth = 1200
+        deep = (
+            "<hierarchy>"
+            + '<node class="android.widget.FrameLayout">' * depth
+            + '<node class="android.widget.TextView" text="Leaf" clickable="true"/>'
+            + "</node>" * depth
+            + "</hierarchy>"
+        )
+        (folder / "deep.xml").write_text(deep, encoding="utf-8")
+        layout = dashboard.screen_layout(folder / "deep.xml")
+        self.assertEqual(len(layout), depth + 1)
+        self.assertEqual(layout[0], "0FrameLayout")
+        self.assertEqual(layout[-1], f"{depth}TextViewcn")
+
+    def test_screen_layout_preserves_document_order_and_skips_systemui(self):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        tree = (
+            "<hierarchy>"
+            '<node class="android.widget.LinearLayout">'
+            '<node class="android.widget.Button" text="First" clickable="true"/>'
+            '<node class="android.view.View" package="com.android.systemui">'
+            '<node class="android.widget.TextView" text="Status"/>'
+            "</node>"
+            '<node class="android.widget.TextView" content-desc="Second"/>'
+            "</node>"
+            '<node class="android.widget.CheckBox" checkable="true"/>'
+            "</hierarchy>"
+        )
+        (folder / "order.xml").write_text(tree, encoding="utf-8")
+        self.assertEqual(
+            dashboard.screen_layout(folder / "order.xml"),
+            ["0LinearLayout", "1Buttoncn", "1TextViewn", "0CheckBoxc"],
+        )
+
 
 class Export(unittest.TestCase):
     def test_the_static_demo_has_the_page_the_run_and_every_screen(self):
@@ -138,6 +204,29 @@ class Export(unittest.TestCase):
     def test_a_real_run_is_never_exported(self):
         with self.assertRaises(SystemExit):
             dashboard.main(["runs/x", "--export", "site"])
+
+    def test_export_skips_symlinked_screens_and_metadata(self):
+        out = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, out, True)
+        root = dashboard_demo.write(out / "run")
+        outside = out / "outside-secret.txt"
+        outside.write_text("OUTSIDE-SECRET", encoding="utf-8")
+        anna = root / "android-anna" / "results" / "anna"
+        params = anna / "trace.params.json"
+        params.write_text('{"TEXT_1": "S3cret-pass"}', encoding="utf-8")
+        (anna / "99.svg").symlink_to(params)
+        (anna / "98.png").symlink_to(outside)
+        findings = anna / "findings.json"
+        if findings.exists():
+            findings.unlink()
+        findings.symlink_to(params)
+        dashboard.export(root, out / "site")
+        exported_run = (out / "site" / "api" / "run").read_text(encoding="utf-8")
+        self.assertNotIn("S3cret-pass", exported_run)
+        self.assertNotIn("OUTSIDE-SECRET", exported_run)
+        copied = [p.name for p in (out / "site" / "screens").rglob("*")]
+        self.assertNotIn("99.svg", copied)
+        self.assertNotIn("98.png", copied)
 
 
 class Server(unittest.TestCase):
@@ -252,6 +341,142 @@ class Server(unittest.TestCase):
         self.assertEqual(self.post(f"/api/trace?persona={key}", {"schema": "ecr.trace/0", "steps": []})[0], 422)
         self.assertEqual(self.post(f"/api/compile?persona={key}", json.loads(before))[0], 404)
         self.assertEqual((self.anna / "trace.json").read_text(), before)
+
+    def test_save_returns_422_on_malformed_trace_and_null_steps_in_existing_trace(self):
+        key = "android-anna/results/anna"
+        malformed = {
+            "schema": "ecr.trace/0",
+            "adapter": None,
+            "steps": [{"id": "s1", "action": None, "checkpoints": 1}],
+        }
+        code, body = self.post(f"/api/trace?persona={key}", malformed)
+        self.assertEqual(code, 422)
+        self.assertFalse(body["ok"])
+        self.assertTrue(body["problems"])
+
+        valid = json.loads((self.anna / "trace.json").read_text(encoding="utf-8"))
+        (self.anna / "trace.explored.json").write_text(
+            json.dumps({"schema": "ecr.trace/0", "steps": None}),
+            encoding="utf-8",
+        )
+        code, body = self.post(f"/api/trace?persona={key}", valid)
+        self.assertEqual(code, 422)
+        self.assertIn("only checks can change: the steps must stay as explored", body["problems"])
+
+    def test_symlinks_are_never_served_loaded_or_followed_on_save(self):
+        key = "android-anna/results/anna"
+        outside_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside_dir, True)
+        outside = outside_dir / "secret.png"
+        outside.write_bytes(b"OUTSIDE-SECRET")
+        outside_sal = outside_dir / "saliency.json"
+        outside_sal.write_text('{"points": [[0.5, 0.5, 1.0]]}', encoding="utf-8")
+        params = self.anna / "trace.params.json"
+        (self.anna / "99.svg").symlink_to(params)
+        (self.anna / "98.png").symlink_to(outside)
+        (self.anna / "01.saliency.json").symlink_to(outside_sal)
+        findings = self.anna / "findings.json"
+        if findings.exists():
+            findings.unlink()
+        findings.symlink_to(params)
+        (self.anna / "trace.notes.json").symlink_to(params)
+        linked_dir = self.root / "android-linked" / "results" / "linked"
+        linked_dir.mkdir(parents=True)
+        (linked_dir / "trace.json").symlink_to(self.anna / "trace.json")
+
+        self.assertEqual(self.get(f"/api/screen?persona={key}&name=99.svg")[0], 404)
+        self.assertEqual(self.get(f"/api/screen?persona={key}&name=98.png")[0], 404)
+        self.assertIsNone(self.app.folder("android-linked/results/linked"))
+        code, body = self.get("/api/run")
+        self.assertEqual(code, 200)
+        self.assertNotIn(b"S3cret-pass", body)
+        self.assertNotIn(b"OUTSIDE-SECRET", body)
+        run = json.loads(body)
+        self.assertNotIn("android-linked/results/linked", [p["key"] for p in run["personas"]])
+        anna_data = next(p for p in run["personas"] if p["key"] == key)
+        self.assertNotIn("99", anna_data["screens"])
+        self.assertNotIn("98", anna_data["screens"])
+        self.assertNotIn("saliency", anna_data["screens"]["01"])
+        self.assertIsNone(anna_data["findings"])
+
+        victim = outside_dir / "victim.json"
+        (self.anna / "trace.explored.json").symlink_to(victim)
+        edited = json.loads((self.anna / "trace.json").read_text(encoding="utf-8"))
+        edited["steps"][2].setdefault("checkpoints", []).append(
+            {"id": "s3-sym", "check": {"kind": "visible", "target": {"text": "Save"}}, "observed": "held"})
+        code, _ = self.post(f"/api/trace?persona={key}", edited)
+        self.assertEqual(code, 200)
+        self.assertFalse(victim.exists())
+
+    def test_notes_post_does_not_overwrite_preplanted_tmp_sentinel(self):
+        key = "android-anna/results/anna"
+        sentinel = self.anna / ".trace.notes.json.tmp"
+        sentinel.write_text("SENTINEL-DO-NOT-OVERWRITE", encoding="utf-8")
+        notes = {"screens": {"01": [{"id": "c1", "text": "Check", "at": "2026-11-25T12:00:00Z", "resolved": False}]}, "steps": {}}
+        self.assertEqual(self.post(f"/api/notes?persona={key}", notes)[0], 200)
+        self.assertEqual(sentinel.read_text(encoding="utf-8"), "SENTINEL-DO-NOT-OVERWRITE")
+        saved = json.loads((self.anna / "trace.notes.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["screens"]["01"][0]["text"], "Check")
+
+
+class WriteAtomic(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, True)
+
+    def test_preplanted_predictable_tmp_file_is_not_overwritten_and_uses_unique_temp_file(self):
+        target = self.folder / "trace.notes.json"
+        predictable = self.folder / ".trace.notes.json.tmp"
+        predictable.write_text("SENTINEL-DO-NOT-OVERWRITE", encoding="utf-8")
+
+        replaced = []
+        real_replace = dashboard.os.replace
+
+        def record_replace(src, dst):
+            replaced.append((Path(src), Path(dst)))
+            return real_replace(src, dst)
+
+        with mock.patch.object(dashboard.tempfile, "NamedTemporaryFile", wraps=tempfile.NamedTemporaryFile) as ntf, \
+                mock.patch.object(dashboard.os, "replace", side_effect=record_replace):
+            dashboard.write_atomic(target, {"ok": True})
+
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": True})
+        self.assertEqual(predictable.read_text(encoding="utf-8"), "SENTINEL-DO-NOT-OVERWRITE")
+        ntf.assert_called_once()
+        _, kwargs = ntf.call_args
+        self.assertEqual(kwargs.get("dir"), self.folder)
+        self.assertEqual(kwargs.get("prefix"), ".trace.notes.json.")
+        self.assertEqual(kwargs.get("suffix"), ".tmp")
+        self.assertIs(kwargs.get("delete"), False)
+        self.assertEqual(len(replaced), 1)
+        src, dst = replaced[0]
+        self.assertEqual(dst, target)
+        self.assertEqual(src.parent, self.folder)
+        self.assertNotEqual(src, predictable)
+
+    def test_preplanted_predictable_tmp_symlink_does_not_overwrite_outside_target(self):
+        outside_dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside_dir, True)
+        victim = outside_dir / "victim.txt"
+        victim.write_text("ORIGINAL-OUTSIDE", encoding="utf-8")
+        predictable = self.folder / ".trace.notes.json.tmp"
+        try:
+            predictable.symlink_to(victim)
+        except OSError as exc:
+            self.skipTest(f"symlinks unavailable: {exc}")
+
+        target = self.folder / "trace.notes.json"
+        dashboard.write_atomic(target, {"ok": True})
+        self.assertEqual(victim.read_text(encoding="utf-8"), "ORIGINAL-OUTSIDE")
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": True})
+
+    def test_cleanup_removes_temp_file_on_replace_failure(self):
+        target = self.folder / "trace.notes.json"
+        with mock.patch.object(dashboard.os, "replace", side_effect=OSError("simulated failure")):
+            with self.assertRaises(OSError):
+                dashboard.write_atomic(target, {"ok": True})
+        self.assertFalse(target.exists())
+        self.assertEqual(list(self.folder.iterdir()), [])
 
 
 if __name__ == "__main__":

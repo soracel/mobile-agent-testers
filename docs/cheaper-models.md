@@ -42,6 +42,86 @@ With `llm_base_url` set, [scripts/llm_env.sh](../scripts/llm_env.sh) sends every
 
 Then open that persona's screenshots and report. Did it see the screen? Did it get past the onboarding? Are the findings real? Claude Code is built and tested with Claude models, and OpenRouter's own guide warns that other models may not work as well: one may stop early, loop, or fail a tool call. That is a limit of the model, not of your setup.
 
+## Codex CLI instead of Claude Code
+
+With `-f model=codex:<model>` the Android, iOS and web testers run on [Codex CLI](https://github.com/openai/codex) and an OpenAI model instead of Claude Code. Plain `-f model=codex` uses Codex's default model.
+
+1. Add your OpenAI API key as the `OPENAI_API_KEY` secret: `gh secret set OPENAI_API_KEY`. The workflow gives it only to the agent steps, and only when the model starts with `codex`. [scripts/codex_agent.py](../scripts/codex_agent.py) then hands it to the Codex process alone, as `CODEX_API_KEY`.
+2. Run one persona first and leave `llm_base_url` empty:
+
+```bash
+gh workflow run agent-testers.yml -f model=codex:<an OpenAI model with image input> \
+  -f android_personas=anna -f ios_personas=none
+```
+
+The agent gets the same mission and commands as with Claude Code. [scripts/codex_agent.py](../scripts/codex_agent.py) builds Codex's setup from the same allowed-tools list, in a throwaway `CODEX_HOME`, so no user config, AGENTS.md, plugins, MCP servers or web search are loaded:
+
+- **Allowed commands.** `adb` (Android) and the brief's own scripts run outside Codex's sandbox through execpolicy rules. On iOS, `gesture.sh`, `screen.py` and `type.py` drive the simulator through `xcrun simctl` and AXe. On the web, they drive the browser on 127.0.0.1, which the sandbox's network would refuse. A script is allowed by its full path only. `sleep`, `ls` and `mkdir` stay inside the sandbox.
+- **Everything else** runs in Codex's `workspace-write` sandbox, started in `results/`:
+  - it can write only under `results/`, not in `/tmp`;
+  - it has no network;
+  - it gets no environment variable named like a key, a token or a secret.
+- **Approvals.** The approval policy is `never`: nothing is approved beyond these rules, and `--dangerously-bypass-approvals-and-sandbox` is never used.
+
+One difference with Claude Code: Codex's sandbox cannot limit **reads** to the files the brief names. A command can read the repository and system files. The checkout keeps no token (`persist-credentials: false`) and the keys are not in the commands' environment. On the web, a sandboxed command could read the browser's key file, but it has no network to use it with. Codex's newer permission profiles can limit reads, but in Codex 0.174 to 0.179 a profile also keeps the allowed commands inside the sandbox, where `adb` cannot reach the emulator.
+
+`agent_status.py`, `ecr_trace.py` and `map_stats.py` read the result line `codex_agent.py` writes, which has the same shape as Claude Code's. Codex's own events are kept in `results/agent-events.jsonl`. `map=robot+haiku` skips the Haiku step with Codex, and `repair` stays on Claude models.
+
+For a local run with a ChatGPT sign-in instead of a key, set `CODEX_AUTH_FILE=~/.codex/auth.json`. A copy goes to the throwaway `CODEX_HOME` and is deleted at the end.
+
+## Gemini CLI instead of Claude Code
+
+With `-f model=gemini:<model>` the testers run on [Gemini CLI](https://github.com/google-gemini/gemini-cli) and a Gemini model instead of Claude Code. Plain `-f model=gemini` uses Gemini CLI's default model., on Android, iOS and web.
+
+1. Add your Gemini API key as the `GEMINI_API_KEY` secret: `gh secret set GEMINI_API_KEY`. The workflow gives it only to the agent steps, and only when the model starts with `gemini`. [scripts/gemini_agent.py](../scripts/gemini_agent.py) then hands it to the Gemini CLI process alone and hides it from the commands it runs.
+2. Run one persona first and leave `llm_base_url` empty:
+
+```bash
+gh workflow run agent-testers.yml -f model=gemini:<model> -f android_personas=anna -f ios_personas=none
+```
+
+For iOS, pick an iOS persona instead, for example `-f android_personas=none -f ios_personas=noah`. For web, add `-f web_url=<the site>` and the web personas you want.
+
+The workflow installs Gemini CLI 0.74.1, the version these rules were tested with. The agent gets the same mission and commands as with Claude Code. Gemini CLI has no sandbox here: like Claude Code, it is limited by permission rules. [scripts/gemini_agent.py](../scripts/gemini_agent.py) builds them from the same allowed-tools list and loads them with `--admin-policy`, the tier no other policy can override:
+
+- **Everything is denied first.** A denied tool is not even offered to the model: only `run_shell_command`, `read_file`, `write_file` and `replace` are.
+- **Allowed commands.** `adb` on Android, the brief's own scripts (`gesture.sh`, `screen.py` and `type.py`), `sleep`, `ls` and `mkdir`, as with Claude Code. A script is allowed by its full path only, so a file the agent writes under `results/` never runs, even with the shell tool's `dir_path`. Gemini CLI checks each part of `&&`, `;` and `|` chains and refuses redirections and `$(...)`. Background commands are refused. Where the brief pipes `adb logcat` to `tail`, the agent is told to use `adb logcat -t`.
+- **Files.** `read_file` opens only the files the brief names and `results/`. `write_file` and `replace` write only under `results/`. A path with `..` is refused.
+- **Setup.** Gemini CLI runs with a throwaway `GEMINI_CLI_HOME` holding only this configuration: no user settings, policies, extensions, skills, MCP servers or memories, and no usage statistics. Our [SYSTEM_PROMPT.md](../SYSTEM_PROMPT.md) replaces Gemini CLI's own (`GEMINI_SYSTEM_MD`).
+- **Environment.** Commands get no variable named like a key, a token or a secret.
+
+`tests/test_gemini_agent.py` checks these rules against Gemini CLI itself when it is installed. It runs the CLI against a stand-in for the Gemini API that asks for each way around them.
+
+`agent_status.py`, `ecr_trace.py` and `map_stats.py` read the result line `gemini_agent.py` writes, which has the same shape as Claude Code's. Gemini CLI's own events are kept in `results/agent-events.jsonl`. `--max-turns` stops Gemini CLI after that many tool calls. `map=robot+haiku` skips the Haiku step with Gemini CLI, and `repair` stays on Claude models.
+
+For a local run with your Google sign-in instead of a key, sign in once with `gemini`, then set `GEMINI_AUTH_FILE=~/.gemini/oauth_creds.json`. A copy goes to the throwaway `GEMINI_CLI_HOME` and is deleted at the end.
+
+## OpenCode instead of Claude Code (Android)
+
+With `-f model=opencode:<provider>/<model>` the Android testers run on [OpenCode](https://opencode.ai) and a model of any provider that takes an API key, for example `opencode:openrouter/<model>`. `opencode models` lists the names. iOS and web do not run OpenCode yet and stop with an error if you pick it.
+
+1. Add the provider's API key as the `LLM_API_KEY` secret: `gh secret set LLM_API_KEY`. [scripts/opencode_agent.py](../scripts/opencode_agent.py) gives it to OpenCode in a file, so it is not in the environment of OpenCode or of its commands. The read tool cannot open that file, and no allowed command can copy it.
+2. Run one persona first and leave `llm_base_url` empty:
+
+```bash
+gh workflow run agent-testers.yml -f model=opencode:<provider>/<a model with image input> \
+  -f android_personas=anna -f ios_personas=none
+```
+
+The workflow installs OpenCode 2.6.4 from its GitHub release and checks its SHA-256. The agent gets the same mission and commands as with Claude Code. OpenCode has no sandbox: like Claude Code, it is limited by permission rules, which [scripts/opencode_agent.py](../scripts/opencode_agent.py) builds from the same allowed-tools list. They start with a deny of everything, and OpenCode uses the last rule that matches:
+
+- **Allowed commands.** `adb shell`, `exec-out`, `logcat` and `devices`, the brief's own scripts and `sleep`. A script is allowed by its full path only. OpenCode checks each part of a command, so pipes, `;`, `&&` and `$(...)` are refused. OpenCode does not check the paths a command names, so:
+  - redirections, `$` and backticks are refused: `>` could write anywhere, and `$NAME` would show the environment to the model. Text with `<`, `>` or `$` cannot be typed with `type.py`;
+  - `ls` and `mkdir` are left out: `screen.py` and the write tool make their own folders;
+  - every other adb command is refused, also after an option like `-s`: `push`, `pull` or `keygen` could copy the key or overwrite a script. The brief needs none of them. Where it pipes `adb logcat` to `tail`, the agent is told to use `adb logcat -t`.
+- **Files.** The read tool opens only the files the brief names and `results/`. The write and edit tools write only under `results/`.
+- **Setup.** OpenCode runs with a private server and a throwaway config holding only this agent. It loads no project config, AGENTS.md, CLAUDE.md, MCP server or plugin, and does not update itself. Its data and cache folders are throwaway too.
+- **Environment.** Commands get no variable named like a key, a token or a secret.
+
+`agent_status.py`, `ecr_trace.py` and `map_stats.py` read the result line `opencode_agent.py` writes, which has the same shape as Claude Code's. OpenCode's own events are kept in `results/agent-events.jsonl`. `--max-turns` stops OpenCode after that many tool calls: its own step limit ends on an assistant message, which Claude models refuse. `map=robot+haiku` skips the Haiku step with OpenCode, and `repair` stays on Claude models.
+
+For a local run with your OpenCode sign-in, leave `LLM_API_KEY` empty: OpenCode keeps its own data folder, where the sign-in lives, and only its config is replaced.
+
 ## 3. Spend less with any model
 
 ### Where the money goes
@@ -68,6 +148,8 @@ Measured on 2 December 2026, same LocalSend APK and the same 10 Android personas
 | Haiku, with both changes | 41 | $0.03 | $0.0007 |
 
 Haiku takes more turns and more screenshots for the same mission, and still costs about 5 times less than Sonnet. Whether its reports are as good has not been checked yet. The whole measurement is in [runs/cost-2026-12.md](runs/cost-2026-12.md).
+
+With the short system prompt as well, every turn now starts with about 2,900 tokens, against about 12,300 with Claude Code's defaults. Most of what a turn reads is the run's own history: [runs/request-size-2026-12.md](runs/request-size-2026-12.md) measures it with `scripts/request_size.py`, offline and free.
 
 ### Haiku first, a larger model only where it is needed
 

@@ -108,7 +108,8 @@ def screen_tree(run, env):
         code, xml = run(["adb", "exec-out", "cat", TREE], None, env, 20)
         if code == 0 and (xml or "").lstrip().startswith("<?xml"):
             root = ecr_trace.parse_xml_bytes(xml.encode("utf-8"))
-            return ecr_trace.read_tree(root) if root is not None else None
+            if root is not None:
+                return ecr_trace.read_tree(root)
         if attempt == 1:   # Maestro's driver can still hold what reads the screen: stop it, then once more
             for package in DRIVERS:
                 run(["adb", "shell", "am", "force-stop", package], None, env, 20)
@@ -133,6 +134,10 @@ def squeezed(text):
     return re.sub(r"\s+", "", text).casefold()
 
 
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def where_is(nodes, target, evidence, values):
     """Where an element the replay did not find stands on the screen now, in words of this script only.
     name (a name, a typed text or an id): "on the screen", "on the screen, written differently" (case or
@@ -141,11 +146,12 @@ def where_is(nodes, target, evidence, values):
     the same size with the same name", "... with another name", "... with no name", "a smaller or larger
     element", "nothing"."""
     facts, name = {}, ""
+    idx = target.get("index")
     if "text" in target:
         name = target["text"]
         name = str((values or {}).get(str(name.get("param")), "")) if isinstance(name, dict) else str(name)
         names = [n for node in nodes for n in node["names"]]
-        if name in names and isinstance(target.get("index"), int) and len(ecr_trace.found_by(nodes, "text", name)) <= target["index"]:
+        if name in names and _is_int(idx) and idx >= 0 and len(ecr_trace.found_by(nodes, "text", name)) <= idx:
             facts["name"] = "on the screen fewer times than the trace counts"
         elif name:
             facts["name"] = ("on the screen" if name in names
@@ -153,10 +159,13 @@ def where_is(nodes, target, evidence, values):
                              else "its name is part of a longer name on the screen" if any(name in n for n in names) else "not on the screen")
     elif "id" in target:
         ident = str(target["id"])
-        found = any(node["id"] == ident or node["id"].rsplit("/", 1)[-1] == ident for node in nodes)
-        facts["name"] = "on the screen" if found else "not on the screen"
+        matches = ecr_trace.found_by(nodes, "id", ident)
+        if matches and _is_int(idx) and idx >= 0 and len(matches) <= idx:
+            facts["name"] = "on the screen fewer times than the trace counts"
+        else:
+            facts["name"] = "on the screen" if matches else "not on the screen"
     box = (evidence or {}).get("bounds")
-    if isinstance(box, list) and len(box) == 4 and all(isinstance(b, int) for b in box):
+    if isinstance(box, list) and len(box) == 4 and all(_is_int(b) for b in box):
         x, y = (box[0] + box[2]) // 2, (box[1] + box[3]) // 2
         under = [node for node in nodes if node["bounds"][0] <= x <= node["bounds"][2] and node["bounds"][1] <= y <= node["bounds"][3]]
         same = [node for node in under if all(abs(a - b) < NEAR for a, b in zip(node["bounds"], box))]

@@ -8,6 +8,8 @@ COLOR_FILTERS = ("protanopia", "deuteranopia", "tritanopia")
 NETWORK_CONDITIONS = ("slow", "flaky")
 
 platform = os.environ.get("PLATFORM", "android")
+if platform not in ("android", "ios", "web"):
+    raise SystemExit(f"Unknown platform: {platform!r}. Use android, ios, or web.")
 wanted = [p.strip() for p in os.environ.get("PERSONAS", "").split(",") if p.strip()]
 personas = {p["id"]: p for p in json.load(open("personas.json", encoding="utf-8"))}
 if wanted == ["none"]:
@@ -23,7 +25,8 @@ if other:  # its device settings would be silently replaced by defaults
 rows = []
 for pid in wanted:
     p = personas[pid]
-    d = p.get("device", {})
+    d = p.get("device")
+    d = d if isinstance(d, dict) else {}
     geo = p.get("geo") or [48.8566, 2.3522]
     row = {"persona": pid, "theme": d.get("theme", "light"), "locale": p.get("locale", "en-US"),
            "geo": f"{geo[0]},{geo[1]}",

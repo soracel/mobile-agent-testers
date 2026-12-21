@@ -28,6 +28,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -60,10 +61,24 @@ OTHER_SCREEN = 0.3  # one tester's two screenshots whose controls are this unlik
 # ---------- reading a run ----------
 
 def read_json(path, default=None):
+    if not path:
+        return default
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+def regular_file(folder, name):
+    """Path to a regular (non-symlink) file directly inside folder, or None."""
+    path = Path(folder) / name
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+    except OSError:
+        return None
+    resolved = path.resolve()
+    return resolved if resolved.parent == Path(folder).resolve() else None
 
 
 def screen_elements(xml_path):
@@ -93,18 +108,16 @@ def screen_layout(xml_path):
     if root is None:
         return []
     out = []
-
-    def walk(node, depth):
-        for c in node:
-            if c.tag != "node" or (c.get("package") or "") == "com.android.systemui":
-                continue
-            kind = (c.get("class") or "").rsplit(".", 1)[-1]
-            does = "".join(k[0] for k in ("clickable", "checkable", "scrollable", "password") if c.get(k) == "true")
-            named = "n" if ((c.get("text") or "").strip() or (c.get("content-desc") or "").strip()) else ""
-            out.append(f"{depth}{kind}{does}{named}")
-            walk(c, depth + 1)
-
-    walk(root, 0)
+    todo = [(c, 0) for c in reversed(list(root))]
+    while todo:   # no recursion: a screen tree can be deep
+        c, depth = todo.pop()
+        if c.tag != "node" or (c.get("package") or "") == "com.android.systemui":
+            continue
+        kind = (c.get("class") or "").rsplit(".", 1)[-1]
+        does = "".join(k[0] for k in ("clickable", "checkable", "scrollable", "password") if c.get(k) == "true")
+        named = "n" if ((c.get("text") or "").strip() or (c.get("content-desc") or "").strip()) else ""
+        out.append(f"{depth}{kind}{does}{named}")
+        todo.extend((child, depth + 1) for child in reversed(list(c)))
     return out
 
 
@@ -250,10 +263,12 @@ def fresh_start_screen(trace):
 
 
 def find_traces(root):
-    """Every trace.json under a collected run, or a single results dir."""
+    """Every regular trace.json under a collected run, or a single results dir."""
     root = Path(root)
-    found = [p for p in sorted(root.rglob("trace.json")) if "node_modules" not in p.parts]
-    return found
+    resolved = root.resolve()
+    return [p for p in sorted(root.rglob("trace.json"))
+            if "node_modules" not in p.parts and regular_file(p.parent, p.name)
+            and (p.parent.resolve() == resolved or resolved in p.parent.resolve().parents)]
 
 
 def as_roots(roots):
@@ -296,25 +311,26 @@ def load_run(roots):
 
 def load_persona(personas, roots, i, trace_path):
     folder = trace_path.parent
-    trace = read_json(trace_path)
+    trace = read_json(regular_file(folder, trace_path.name))
     if not isinstance(trace, dict):
         return
     screens = {}
     for f in sorted(folder.iterdir()):
         m = SCREEN.match(f.name)
-        if not m:
+        if not m or not regular_file(folder, f.name):
             continue
-        elements = screen_elements(folder / f"{m.group(1)}.xml")
+        xml_file = regular_file(folder, f"{m.group(1)}.xml")
+        elements = screen_elements(xml_file) if xml_file else []
         screens[m.group(1)] = {"file": f.name, "elements": elements, "title": title_of(elements),
-                               "_tokens": tokens(elements), "_layout": screen_layout(folder / f"{m.group(1)}.xml")}
+                               "_tokens": tokens(elements), "_layout": screen_layout(xml_file) if xml_file else []}
         # Optional: where a saliency model predicts the eye goes, [[x, y, weight], ...] in 0..1.
         # The map shows it instead of its own estimate.
-        saliency = read_json(folder / f"{m.group(1)}.saliency.json")
+        saliency = read_json(regular_file(folder, f"{m.group(1)}.saliency.json"))
         if isinstance(saliency, dict) and isinstance(saliency.get("points"), list):
             screens[m.group(1)]["saliency"] = [pt for pt in saliency["points"]
                                                if isinstance(pt, list) and len(pt) == 3 and all(isinstance(v, (int, float)) for v in pt)][:2000]
-    findings = read_json(folder / "findings.json")
-    notes = read_json(folder / "trace.notes.json") or {"schema": NOTES_SCHEMA, "screens": {}}
+    findings = read_json(regular_file(folder, "findings.json"))
+    notes = read_json(regular_file(folder, "trace.notes.json")) or {"schema": NOTES_SCHEMA, "screens": {}}
     personas.append({
         "key": key_of(roots, i, folder),
         "trace": trace,
@@ -349,7 +365,15 @@ def check_trace(trace):
             problems.append(f"step {s.get('id') if isinstance(s, dict) else '?'} has no action")
     oracle_ids = []
     for s in steps:
-        for o in (s.get("checkpoints") or []) if isinstance(s, dict) else []:
+        if not isinstance(s, dict):
+            continue
+        cps = s.get("checkpoints")
+        if cps is None:
+            continue
+        if not isinstance(cps, list):
+            problems.append(f"step {s.get('id')} checkpoints must be a list")
+            continue
+        for o in cps:
             check = o.get("check") if isinstance(o, dict) else None
             target = check.get("target") if isinstance(check, dict) else None
             oracle_ids.append(o.get("id") if isinstance(o, dict) else None)
@@ -359,17 +383,37 @@ def check_trace(trace):
                 problems.append(f"check {oracle_ids[-1]}: observed is held or failed")
     if any(not isinstance(i, str) or not i for i in oracle_ids) or len(set(oracle_ids)) != len(oracle_ids):
         problems.append("every check needs its own id")
-    first = steps[0].get("action", {}) if isinstance(steps[0], dict) else {}
-    if trace.get("adapter", {}).get("id") == "mobile-maestro" and first.get("kind") != "launchApp":
+    first = steps[0].get("action") if isinstance(steps[0], dict) else None
+    adapter = trace.get("adapter")
+    if isinstance(adapter, dict) and adapter.get("id") == "mobile-maestro" and (not isinstance(first, dict) or first.get("kind") != "launchApp"):
         problems.append("the first step of a mobile trace must be launchApp")
     return problems
 
 
 def write_atomic(path, data):
     path = Path(path)
-    tmp = path.with_name(f".{path.name}.tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    payload = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+    tmp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_name = fh.name
+            fh.write(payload)
+            fh.flush()
+        os.replace(tmp_name, path)
+    except BaseException:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+        raise
 
 
 def ecr_command(ecr, *args):
@@ -400,9 +444,9 @@ class App:
         self.token = secrets.token_urlsafe(24)   # in the link printed at start: a page of another site cannot know it
 
     def folder(self, key):
-        """The results dir of a persona, only if it holds a trace and sits inside a run."""
+        """The results dir of a persona, only if it holds a regular trace and sits inside a run."""
         folder = locate(self.roots, key)
-        return folder if folder and (folder / "trace.json").exists() else None
+        return folder if folder and regular_file(folder, "trace.json") else None
 
 
 def make_handler(app):
@@ -458,9 +502,10 @@ def make_handler(app):
                 folder = app.folder(q.get("persona", [""])[0])
                 name = q.get("name", [""])[0]
                 m = SCREEN.match(name)
-                if not folder or not m or not (folder / name).is_file():
+                screen = regular_file(folder, name) if folder and m else None
+                if not screen:
                     return self.send(404, {"error": "no such screen"})
-                return self.send(200, (folder / name).read_bytes(), MEDIA[m.group(2)])
+                return self.send(200, screen.read_bytes(), MEDIA[m.group(2)])
             return self.send(404, {"error": "not found"})
 
         def do_POST(self):
@@ -494,8 +539,9 @@ def make_handler(app):
             problems = check_trace(trace)
             with app.lock:
                 explored = folder / "trace.explored.json"
-                before = read_json(explored if explored.exists() else folder / "trace.json") or {}
-                strip = lambda t: [{k: v for k, v in st.items() if k != "checkpoints"} for st in t.get("steps", []) if isinstance(st, dict)]
+                trace_file = regular_file(folder, "trace.json")
+                before = read_json(regular_file(folder, "trace.explored.json") or trace_file) or {}
+                strip = lambda t: [{k: v for k, v in st.items() if k != "checkpoints"} for st in (t.get("steps") if isinstance(t, dict) and isinstance(t.get("steps"), list) else []) if isinstance(st, dict)]
                 if not problems and isinstance(trace, dict) and strip(trace) != strip(before):
                     problems = ["only checks can change: the steps must stay as explored"]
                 if not problems and app.ecr:
@@ -507,8 +553,8 @@ def make_handler(app):
                         problems = [out]
                 if problems:
                     return self.send(422, {"ok": False, "problems": problems})
-                if not explored.exists():
-                    shutil.copyfile(folder / "trace.json", explored)
+                if not explored.exists() and not explored.is_symlink() and trace_file:
+                    shutil.copyfile(trace_file, explored)
                 write_atomic(folder / "trace.json", trace)
             return self.send(200, {"ok": True, "checkedByEcr": bool(app.ecr)})
 
@@ -525,7 +571,7 @@ def export(roots, out):
     run["static"] = True
     run["ecr"] = False
     run["run"] = "Demo on a made-up to-do app"
-    about = read_json(roots[0] / "demo.json") if len(roots) == 1 else None   # written by scripts/demo_pack.py
+    about = read_json(regular_file(roots[0], "demo.json")) if len(roots) == 1 else None   # written by scripts/demo_pack.py
     if isinstance(about, dict) and about.get("name"):
         run["run"] = "Demo on a real open-source app"
         run["appName"] = about["name"]
@@ -538,7 +584,10 @@ def export(roots, out):
         target = out / "screens" / f"t{i + 1}"
         target.mkdir(parents=True, exist_ok=True)
         for screen in p["screens"].values():
-            shutil.copyfile(folder / screen["file"], target / screen["file"])
+            src = regular_file(folder, screen["file"]) if folder else None
+            if not src:
+                continue
+            shutil.copyfile(src, target / screen["file"])
             screen["url"] = f"screens/t{i + 1}/{screen['file']}"
     for name in ("run", "run.json"):   # "run" is what the page asks for first
         (out / "api" / name).write_text(json.dumps(run, ensure_ascii=False), encoding="utf-8")

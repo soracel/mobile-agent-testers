@@ -15,9 +15,12 @@
 
 **[应用实例](docs/examples.md)** · **[仪表盘演示](https://pierridotite.github.io/mobile-agent-testers/)** · **[对比](../../docs/compare.md)** · **[常见问题](docs/faq.md)** · **[角色](../../personas.json)** · **[参与贡献](../../CONTRIBUTING.md)**
 
-<sub>[English](../../README.md) · 简体中文 · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md)</sub>
+<sub>[English](../../README.md) · 简体中文 · [日本語](../ja/README.md) · [Español](../es/README.md) · [Português](../pt-BR/README.md) · [Tiếng Việt](../vi/README.md) · [Türkçe](../tr/README.md) · [Deutsch](../de/README.md) · [हिन्दी](../hi/README.md) · [한국어](../ko/README.md) · [العربية](../ar/README.md) · [Русский](../ru/README.md) · [Bahasa Indonesia](../id/README.md) · [Italiano](../it/README.md) · [Svenska](../sv/README.md) · [Polski](../pl/README.md) · [Shqip](../sq/README.md)</sub>
 
-<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="264" height="40"></picture></a><br>
+<sub>基于 ECR 的智能体测试工具系列： **mobile-agent-testers** · [web-agent-testers](https://github.com/pierridotite/web-agent-testers) · [Explore-Compile-Replay](https://github.com/pierridotite/explore-compile-replay) · [主页](https://pierridotite.github.io/explore-compile-replay/)</sub>
+
+<a href="https://www.linkedin.com/in/pierre-raffalli/"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/linkedin-follow-dark.svg"><img src="../../assets/linkedin-follow-light.svg" alt="Follow Pierre Raffalli on LinkedIn" width="250" height="40"></picture></a>
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a><br>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily?language=Python" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 <a href="https://trendshift.io/repositories/371956?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-371956" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/371956/daily" alt="pierridotite%2Fmobile-agent-testers | Trendshift" width="250" height="55"/></a>
 
@@ -25,19 +28,18 @@
 
 </div>
 
-> [!TIP]
-> **要测试网站？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) 从 Claude Code 启动扮演角色的测试员，在桌面和手机浏览器中使用你的网站，并把每条路径变成一个 Playwright 测试。
-
 <p align="center"><a href="../../assets/launch-video.mp4"><img src="../../assets/launch-video.gif" alt="发布视频，26 秒。先是 20 个 AI 测试员同时使用 LocalSend 的真实录屏：10 台 Android 模拟器和 10 台 iOS 模拟器，14 种语言，每台手机显示它报告的问题数量，共 103 个。然后是仪表盘中演示应用的地图：所有页面，每位测试者一条彩色车道，一个变成测试的缺陷，以及一条无需模型的回放路径。点击打开带声音的视频。" width="100%"></a><br>
 <sub>手机画面是 LocalSend 那次运行的真实录屏，地图是仪表盘中的<a href="../../demo-app/">演示应用</a>。 <a href="../../assets/launch-video.mp4">带声音的视频（MP4）</a> · <a href="../../assets/localsend-20.mp4">20 台手机的完整录屏</a> · <a href="../../docs/runs/localsend-20.md">逐台设备查看这次运行</a></sub></p>
 
-无需编写测试脚本。每个测试员都是一个 Claude Code 智能体，在 GitHub Actions 上拥有自己的 iOS
+**简而言之。** 无需编写测试脚本。每个测试员都是一个 Claude Code 智能体，在 GitHub Actions 上拥有自己的 iOS
 模拟器或 Android 模拟器。它扮演一个角色（瑞典语、最大字号的 iPhone SE，字体 200% 的 Pixel 7，
 德语 iPad，从右到左的阿拉伯语……），像新用户一样使用你的应用（或者按你的要求测某个功能），并写出带截图的缺陷报告。
 支持 Flutter、React Native、Expo、原生 Kotlin 和 Swift、Kotlin Multiplatform、Capacitor 和 .NET MAUI。
 
-公开仓库使用 GitHub 的运行器是免费的。你只需要为模型付费，用你的 Claude 订阅或 API key：
-在[这几次运行](../../docs/runs/)中，每台手机大约 0.15 到 0.55 美元。
+**它不是什么。** 它不能替代支付、登录或数据完整性的 E2E 测试：智能体的运行不是确定性的，发现也可能有误，所以请让它不阻塞流水线。它不保证覆盖率，不测试应用的性能或安全，也不是免维护的：brief 和保存的轨迹需要随应用更新。[docs/scope.md](../../docs/scope.md)
+
+> [!TIP]
+> **要测试网站？**[web-agent-testers](https://github.com/pierridotite/web-agent-testers) 从 Claude Code 启动扮演角色的测试员，在桌面和手机浏览器中使用你的网站，并把每条路径变成一个 Playwright 测试。
 
 ## 快速开始
 
@@ -70,6 +72,31 @@ gh workflow run agent-testers.yml -f source_repo=you/app -f app_id=com.you.app \
 演示应用里有 [11 个故意埋下的缺陷](../../demo-app/BUGS.md)。在[一次运行](../../docs/runs/)中，4 个演示测试员找到了其中 9 个（每个智能体 2 到 7 分钟，整次运行约 21 分钟，含构建），还发现了没人埋下的真实问题（一个按钮被 Android 导航栏挡住、重新启动后数据没有保留）。模型用量：4 个共 0.87 美元。
 
 </details>
+
+## 成本、时间与限制
+
+在两次最大的公开运行（[LocalSend](../../docs/runs/localsend-20.md)、[AnkiDroid](../../docs/runs/ankidroid-10.md)）的 30 个 Sonnet 智能体上测得，每个智能体都计入：
+
+- **每部手机的模型用量：** 中位数 0.27 美元，90 分位 0.48 美元，最高 0.56 美元。自 12 月削减缓存和工具后，同样的 LocalSend 智能体每个 0.14 美元（[成本页面](../../docs/runs/cost-2026-12.md)）。使用 Claude 订阅时，这部分计入你的套餐用量。
+- **每部手机的智能体时间：** 中位数 4 分钟，90 分位 8 分钟，另加构建和每台设备的启动。GitHub 的 runner 对公开仓库免费；在私有仓库中，macOS 分钟按十倍计算。
+- **停止规则：** 每个智能体最多 400 轮，每个 job 120 分钟，`block_hosts` 中的主机在手机内被屏蔽。
+- **重复运行：** 同样的 10 个角色运行两次，花费 2.19 美元和 2.08 美元；已保存的路径在未改动的构建上回放，140 次中有 137 次得到录制时的结果；来自测试环境而不是应用本身的报告：LocalSend 103 条中 4 条，AnkiDroid 83 条中 17 条。两次运行能否找到相同的缺陷还没有测量。每个数字及其运行：[可靠性记录](../../docs/reliability.md)（英文）。
+
+最常出问题的地方，以及每种情况如何显示在运行页面上而不是悄悄通过：[docs/failure-modes.md](../../docs/failure-modes.md)。回放智能体的路径仍是实验功能：LocalSend 上 10 条中有 4 条第一次就通过，AnkiDroid 上 10 条中 0 条，因为一个只在首次启动时出现的界面会让它们停下。
+
+## 安全与数据
+
+被测应用被视为不可信。每个智能体只能使用其 brief 中的工具（在自己的一次性模拟器上用 `adb`、一个截图脚本、一个输入脚本），只能写入 `results/`。报告、截图和轨迹在 runner 上用你的公钥加密；公开日志只显示计数和状态。没有服务器，也不会向你的应用添加任何东西。组件与信任边界：[docs/architecture.md](../../docs/architecture.md)。报告漏洞：[SECURITY.md](../../SECURITY.md)。
+
+工具也测试自身：每次推送都在 Python 3.9 和 3.13 上运行 421 个离线测试，其中约 90 个针对这些边界（归档中的符号链接和 `..`、XML 实体、密钥从不出现在命令行、智能体允许使用的工具）。[docs/self-tests.md](../../docs/self-tests.md)
+
+## 如何采用
+
+1. **旁路运行：** 在发布构建上手动或定时运行，不接入你的流水线。阅读报告，判断是否值得这个成本。
+2. **分拣：** 保留发现真实问题的 persona，为关键功能写一份 brief，把确认的发现转成 issue（[scripts/draft_issues.py](../../scripts/draft_issues.py)）。
+3. **编译与回放**（Android，实验功能）：值得保留的 bug 会变成无需模型即可回放的 [Maestro](https://maestro.dev) flow（[docs/replay.md](../../docs/replay.md)）。
+
+支持的版本（Python、模拟器 API 级别、iOS、Xcode、Maestro、Playwright、Claude Code）以及如何更新：[docs/support.md](../../docs/support.md)。要移除它，删除仓库及其密钥即可；报告、发现和编译后的 flow 在没有它的情况下依然可读（[退出成本](../../docs/support.md#exit-cost)）。
 
 ## 能做什么
 
@@ -109,8 +136,12 @@ Maestro、Appium 运行你写好的测试。这些智能体寻找没人想到要
 
 轨迹遵循 Explore-Compile-Replay（ECR），这是我做的开放格式，把智能体的路径编译成 [Maestro](https://maestro.dev) 流程。目前仅支持 Android。ECR 有自己的仓库和一篇论文，论文用这些测试员在 LocalSend 上录下的轨迹做了测量：没有任何注入的回归以通过告终；在 26 份因文案改写而中断的轨迹中，有 25 份接受了只改一步的修复。
 
-<p align="center"><a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-cta-dark.svg"><img src="../../assets/ecr-cta-light.svg" alt="在 GitHub 上打开 Explore-Compile-Replay：每次回放背后的规范和论文" width="440" height="66"></picture></a><br>
-<sub><a href="https://doi.org/10.5281/zenodo.24565285">阅读论文</a> · <a href="https://github.com/pierridotite/explore-compile-replay#paper">引用（BibTeX）</a></sub></p>
+<p align="center">
+<a href="https://doi.org/10.5281/zenodo.24565285"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/paper-button-dark.svg"><img src="../../assets/paper-button-light.svg" alt="Read the ECR paper on Zenodo" width="250" height="40"></picture></a>
+<a href="https://github.com/pierridotite/explore-compile-replay"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/ecr-repo-button-dark.svg"><img src="../../assets/ecr-repo-button-light.svg" alt="Open the ECR repository on GitHub" width="250" height="40"></picture></a>
+<br>
+<sub><a href="https://github.com/pierridotite/explore-compile-replay#paper">引用（BibTeX）</a></sub>
+</p>
 
 ## 真实运行
 
@@ -128,6 +159,8 @@ Maestro、Appium 运行你写好的测试。这些智能体寻找没人想到要
 </details>
 
 在 LocalSend 上，46 个缺陷中有 34 个与字号和无障碍都无关：流程中断、静默失败、缺失的翻译、平板布局。截图、每个发现以及重新运行的命令：[docs/examples.zh-CN.md](docs/examples.md)。
+
+**在自己的应用上跑过？**[把它加进这个列表](https://github.com/pierridotite/mobile-agent-testers/issues/new?template=show-your-app.yml)：应用、手机、智能体发现了什么，再加一个公开链接（你的运行记录，或你在该应用仓库里提的 issue）。已向开发者报告过 bug 的应用排在前面。上榜后，把[徽章](../../docs/share.md#the-badge)放进你的 README。
 
 ## 参与贡献
 

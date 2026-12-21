@@ -1,6 +1,6 @@
 # Applied examples
 
-English · [简体中文](../i18n/zh-CN/docs/examples.md) · [日本語](../i18n/ja/docs/examples.md) · [Español](../i18n/es/docs/examples.md) · [Português](../i18n/pt-BR/docs/examples.md) · [Tiếng Việt](../i18n/vi/docs/examples.md) · [Türkçe](../i18n/tr/docs/examples.md) · [Deutsch](../i18n/de/docs/examples.md) · [हिन्दी](../i18n/hi/docs/examples.md) · [한국어](../i18n/ko/docs/examples.md) · [العربية](../i18n/ar/docs/examples.md) · [Русский](../i18n/ru/docs/examples.md) · [Bahasa Indonesia](../i18n/id/docs/examples.md) · [Italiano](../i18n/it/docs/examples.md)
+English · [简体中文](../i18n/zh-CN/docs/examples.md) · [日本語](../i18n/ja/docs/examples.md) · [Español](../i18n/es/docs/examples.md) · [Português](../i18n/pt-BR/docs/examples.md) · [Tiếng Việt](../i18n/vi/docs/examples.md) · [Türkçe](../i18n/tr/docs/examples.md) · [Deutsch](../i18n/de/docs/examples.md) · [हिन्दी](../i18n/hi/docs/examples.md) · [한국어](../i18n/ko/docs/examples.md) · [العربية](../i18n/ar/docs/examples.md) · [Русский](../i18n/ru/docs/examples.md) · [Bahasa Indonesia](../i18n/id/docs/examples.md) · [Italiano](../i18n/it/docs/examples.md) · [Svenska](../i18n/sv/docs/examples.md) · [Polski](../i18n/pl/docs/examples.md) · [Shqip](../i18n/sq/docs/examples.md)
 
 Real runs on open-source apps, with nothing planted. Every number comes from [the runs](runs/), where each report is listed device by device.
 
